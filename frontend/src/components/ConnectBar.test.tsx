@@ -219,3 +219,22 @@ it('restores manual IP after reopening and only displays the active mode control
   renderBar({ onDirect: noop });
   expect(screen.getByLabelText('手机 IP')).toHaveValue('10.1.2.3');
 });
+
+it('reports Connect App apply, failure and clearing in the panel', async () => {
+  const applyIP = vi.fn().mockRejectedValueOnce(new Error('请输入手机 Wi-Fi IPv4 地址')).mockResolvedValue(undefined);
+  renderBar({ mode: 'mini', onConnectPhoneIP: applyIP });
+  await userEvent.click(screen.getByText('Connect App'));
+  const input = screen.getByLabelText('Connect App 手机 IP');
+  const submit = screen.getByRole('button', { name: '应用' });
+  await userEvent.type(input, 'bad');
+  await userEvent.click(submit);
+  expect(screen.getByRole('alert')).toHaveTextContent('请输入手机 Wi-Fi IPv4 地址');
+  await userEvent.clear(input);
+  await userEvent.type(input, '10.4.90.128');
+  await userEvent.click(submit);
+  expect(screen.getByRole('status')).toHaveTextContent('已应用手机 IP 10.4.90.128');
+  await userEvent.clear(input);
+  expect(screen.queryByRole('status')).toBeNull();
+  await userEvent.click(submit);
+  expect(screen.getByRole('status')).toHaveTextContent('已清除指定 IP');
+});

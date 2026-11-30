@@ -1,5 +1,5 @@
 export type ConnectionMode = 'mini' | 'app';
-type Setting = 'mode' | 'appIP' | 'wirelessAddress';
+type Setting = 'mode' | 'appIP' | 'wirelessAddress' | 'connectPhoneIP';
 
 export function readSetting(key: Setting): string | undefined {
   try { return localStorage.getItem(`upa.connection.${key}`) ?? undefined; }

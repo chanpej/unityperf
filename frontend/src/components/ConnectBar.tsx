@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Trash2, Unplug, Usb } from 'lucide-react';
 import type { Status } from '../types';
 
+import { formatErrorMessage } from '../lib/userCancel';
 import { readSetting, writeSetting, type ConnectionMode } from '../lib/connectionPreferences';
 
 interface Props {
   mode: ConnectionMode;
+  onConnectPhoneIP?: (ip: string) => Promise<void>;
   onModeChange: (mode: ConnectionMode) => void;
   phones?: { ip: string; endpoint: string; error: string; devices: { serial: string; model: string; brand: string; android: string; sdk: string; abi: string; screen: string; memory: string; ip: string; endpoint: string }[] };
   status: Status;
@@ -27,7 +29,7 @@ export function ConnectBar({
   status,
   busy,
   packageId,
-  phones, mode, onModeChange, onPackageIdChange,
+  phones, mode, onModeChange, onConnectPhoneIP, onPackageIdChange,
   onDisconnect,
   onUSB,
   onDirect,
@@ -37,6 +39,9 @@ export function ConnectBar({
   onMemory, onUnityLogs,
 }: Props) {
   const [showPhones, setShowPhones] = useState(false);
+  const [connectPhoneIP, setConnectPhoneIP] = useState(() => readSetting('connectPhoneIP') ?? '');
+  const [applyingIP, setApplyingIP] = useState(false);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>();
   const [manualIP, setDeviceIP] = useState(() => readSetting('appIP'));
   const deviceIP = manualIP ?? phones?.ip ?? '';
   const unityLabel = status.device.unityVersion === '' ? 'Unity 未知' : `Unity ${status.device.unityVersion}`;
@@ -137,6 +142,28 @@ export function ConnectBar({
           <button type="submit" className="btn" disabled={busy || !deviceIP.trim()}>IP 直连</button>
         </form>
       )}
+      {mode === 'mini' && onConnectPhoneIP && <details className="phone-details"><summary>Connect App</summary>
+        <form className="phone-panel" onSubmit={async e => {
+          e.preventDefault();
+          if (applyingIP || busy) return;
+          const ip = connectPhoneIP.trim();
+          setApplyingIP(true);
+          setFeedback(undefined);
+          try {
+            await onConnectPhoneIP(ip);
+            setConnectPhoneIP(ip);
+            setFeedback({ error: false, text: ip ? `已应用手机 IP ${ip}` : '已清除指定 IP，使用 ADB 自动识别手机' });
+          } catch (reason) {
+            setFeedback({ error: true, text: formatErrorMessage(reason) });
+          } finally {
+            setApplyingIP(false);
+          }
+        }}>
+          <label>Connect App 手机 IP <input className="input" placeholder="手机 Wi-Fi IPv4" value={connectPhoneIP} disabled={busy || applyingIP} onChange={e => { setConnectPhoneIP(e.target.value); setFeedback(undefined); }} /></label>
+          <button type="submit" className="btn" disabled={busy || applyingIP}>{applyingIP ? '正在应用…' : '应用'}</button>
+          {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+          <p>填写手机 IP 后可直接通过局域网连接。手机端目标填写本机 IP，端口 37100。</p>
+        </form></details>}
       <details className="phone-details" onToggle={event => setShowPhones(event.currentTarget.open)}><summary>手机信息</summary>{showPhones && <div className="phone-panel">
         {status.connected && <p>当前 Player · {status.device.deviceName} {status.device.deviceModel} {phones?.ip} · {status.device.os} · Unity {status.device.unityVersion || '未知'} · 应用 {status.device.appVersion || '未知'}</p>}
         {phones?.devices.map(phone => <section key={phone.serial}>

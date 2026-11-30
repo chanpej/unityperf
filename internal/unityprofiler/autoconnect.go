@@ -22,7 +22,7 @@ type AutoconnectListener struct {
 	handlers sync.WaitGroup
 }
 
-func ServeAutoconnect(listener net.Listener, handle func(net.Conn)) *AutoconnectListener {
+func ServeAutoconnect(listener net.Listener, handle func(net.Conn), trustedPhone func(context.Context, string) bool) *AutoconnectListener {
 	ctx, cancel := context.WithCancel(context.Background())
 	receiver := &AutoconnectListener{listener: listener, cancel: cancel}
 	receiver.server = &http.Server{
@@ -42,10 +42,15 @@ func ServeAutoconnect(listener net.Listener, handle func(net.Conn)) *Autoconnect
 			receiver.mu.Unlock()
 			defer receiver.handlers.Done()
 			defer receiver.active.Store(false)
-			socket, err := websocket.Accept(w, request, &websocket.AcceptOptions{
+			options := &websocket.AcceptOptions{
 				Subprotocols:   []string{"binary"},
 				OriginPatterns: []string{"servicewechat.com", "*.servicewechat.com"},
-			})
+			}
+			if origins := request.Header.Values("Origin"); len(origins) == 1 && origins[0] == "null" && trustedPhone != nil {
+				host, _, err := net.SplitHostPort(request.RemoteAddr)
+				options.InsecureSkipVerify = err == nil && trustedPhone(request.Context(), host)
+			}
+			socket, err := websocket.Accept(w, request, options)
 			if err != nil {
 				return
 			}

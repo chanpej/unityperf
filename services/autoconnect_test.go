@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -172,5 +173,41 @@ func waitAutoconnect(t *testing.T, ctx context.Context, ready func() bool) {
 			t.Fatal("autoconnect condition did not become ready")
 		case <-ticker.C:
 		}
+	}
+}
+
+func TestConnectAppOpaqueOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		origin           string
+		trusted, allowed bool
+	}{{"null", true, true}, {"null", false, false}, {"https://other.invalid", true, false}, {"https://servicewechat.com", false, true}} {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := unityprofiler.ServeAutoconnect(l, func(net.Conn) {}, func(_ context.Context, host string) bool { return tc.trusted && host == "127.0.0.1" })
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second*3)
+		ws, _, err := websocket.Dial(ctx, "ws://"+l.Addr().String(), &websocket.DialOptions{Subprotocols: []string{"binary"}, HTTPHeader: http.Header{"Origin": []string{tc.origin}}})
+		if ws != nil {
+			ws.CloseNow()
+		}
+		cancel()
+		server.Close()
+		if (err == nil) != tc.allowed {
+			t.Fatalf("origin %s trusted %v: %v", tc.origin, tc.trusted, err)
+		}
+	}
+}
+
+func TestConnectAppWithoutADB(t *testing.T) {
+	p := &PerfService{} // No ADB runner: explicit LAN selection must not invoke ADB.
+	if err := p.SetConnectPhoneIP("10.4.90.128"); err != nil {
+		t.Fatal(err)
+	}
+	if !p.trustedConnectPhone(context.Background(), "10.4.90.128") || p.trustedConnectPhone(context.Background(), "10.4.90.129") {
+		t.Fatal("LAN peer mismatch")
+	}
+	if p.SetConnectPhoneIP("not-an-IP") == nil {
+		t.Fatal("invalid address accepted")
 	}
 }

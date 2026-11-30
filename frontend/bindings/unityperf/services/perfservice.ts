@@ -181,6 +181,13 @@ export function SetCallStacks(on: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetConnectPhoneIP selects the Connect App peer for a LAN-only handshake.
+ */
+export function SetConnectPhoneIP(value: string): $CancellablePromise<void> {
+    return $Call.ByID(237191523, value);
+}
+
+/**
  * SetDeepProfiling 开关 Deep Profile。连接后立即下发给 Player，影响后续帧。
  */
 export function SetDeepProfiling(on: boolean): $CancellablePromise<void> {

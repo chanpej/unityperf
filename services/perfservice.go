@@ -97,6 +97,7 @@ type Status struct {
 
 // PerfService 是性能采集与分析的门面，供前端调用。
 type PerfService struct {
+	connectPhoneIP      string
 	connectionMu        sync.Mutex
 	mu                  sync.Mutex
 	client              *device.Client

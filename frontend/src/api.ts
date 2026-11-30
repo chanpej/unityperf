@@ -44,6 +44,7 @@ export const api = {
   exportCapture: (path: string): Promise<void> => PerfService.ExportCapture(path),
   exportUnityData: (path: string, editor: string): Promise<number> => PerfService.ExportUnityData(path, editor),
   importCapture: (path: string): Promise<number> => PerfService.ImportCapture(path),
+  setConnectPhoneIP: (ip: string) => PerfService.SetConnectPhoneIP(ip),
   startAutoconnect: (port: number): Promise<void> => PerfService.StartAutoconnect(port),
   autoconnectAddresses: async (): Promise<string[]> => await PerfService.AutoconnectAddresses() ?? [],
   setDeepProfiling: (on: boolean): Promise<void> => PerfService.SetDeepProfiling(on),

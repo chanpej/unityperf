@@ -43,7 +43,7 @@ const overlayTitle: Record<OverlayId, string> = {
 
 const windowControls = createWindowControls(Window as unknown as import('./lib/window').WindowAPI);
 
-import { loadMode, writeSetting, type ConnectionMode } from './lib/connectionPreferences';
+import { loadMode, readSetting, writeSetting, type ConnectionMode } from './lib/connectionPreferences';
 
 function App() {
   const [mode, setMode] = useState(loadMode);
@@ -150,6 +150,7 @@ function App() {
     if (started.current) return;
     started.current = true;
     void guard(async () => {
+      await api.setConnectPhoneIP(readSetting('connectPhoneIP') ?? '');
       const current = await api.status();
       if (current.connected || current.reconnecting) {
         const activeMode = current.transport === 'autoconnect' ? 'mini' : 'app';
@@ -244,7 +245,7 @@ function App() {
       />
       <div className="app-body">
         <div className="app-main">
-          <ConnectBar phones={phones} mode={mode} onModeChange={changeMode}
+          <ConnectBar onConnectPhoneIP={async ip => { await api.setConnectPhoneIP(ip); writeSetting('connectPhoneIP', ip); }} phones={phones} mode={mode} onModeChange={changeMode}
             status={status}
             busy={busy}
             packageId={packageId}
