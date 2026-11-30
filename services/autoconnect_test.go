@@ -77,8 +77,8 @@ func TestAutoconnectReceivesTuanjieFrames(t *testing.T) {
 	if status := service.Status(); !status.Reconnecting || status.Transport != autoConnectTransport {
 		t.Fatalf("unexpected listener status: %+v", status)
 	}
-	for range 2 {
-		player, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{"binary"}})
+	for _, origin := range []string{"https://servicewechat.com", "null"} {
+		player, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{"binary"}, HTTPHeader: http.Header{"Origin": []string{origin}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,7 +200,10 @@ func TestConnectAppOpaqueOrigin(t *testing.T) {
 }
 
 func TestConnectAppWithoutADB(t *testing.T) {
-	p := &PerfService{} // No ADB runner: explicit LAN selection must not invoke ADB.
+	p := &PerfService{} // Neither automatic nor pinned LAN mode requires an ADB runner.
+	if !p.trustedConnectPhone(context.Background(), "10.4.90.129") {
+		t.Fatal("automatic connection rejected")
+	}
 	if err := p.SetConnectPhoneIP("10.4.90.128"); err != nil {
 		t.Fatal(err)
 	}

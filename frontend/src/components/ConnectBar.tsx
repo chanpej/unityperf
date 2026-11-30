@@ -152,17 +152,17 @@ export function ConnectBar({
           try {
             await onConnectPhoneIP(ip);
             setConnectPhoneIP(ip);
-            setFeedback({ error: false, text: ip ? `已应用手机 IP ${ip}` : '已清除指定 IP，使用 ADB 自动识别手机' });
+            setFeedback({ error: false, text: ip ? `已应用手机 IP ${ip}` : '已清除指定 IP，允许 Connect App 自动连接' });
           } catch (reason) {
             setFeedback({ error: true, text: formatErrorMessage(reason) });
           } finally {
             setApplyingIP(false);
           }
         }}>
-          <label>Connect App 手机 IP <input className="input" placeholder="手机 Wi-Fi IPv4" value={connectPhoneIP} disabled={busy || applyingIP} onChange={e => { setConnectPhoneIP(e.target.value); setFeedback(undefined); }} /></label>
+          <label>Connect App 手机 IP <input className="input" placeholder="可选，留空自动连接" value={connectPhoneIP} disabled={busy || applyingIP} onChange={e => { setConnectPhoneIP(e.target.value); setFeedback(undefined); }} /></label>
           <button type="submit" className="btn" disabled={busy || applyingIP}>{applyingIP ? '正在应用…' : '应用'}</button>
           {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
-          <p>填写手机 IP 后可直接通过局域网连接。手机端目标填写本机 IP，端口 37100。</p>
+          <p>默认自动接收 Connect App。只想接收某台手机时可填写其 IP。手机端目标填写本机 IP，端口 37100。</p>
         </form></details>}
       <details className="phone-details" onToggle={event => setShowPhones(event.currentTarget.open)}><summary>手机信息</summary>{showPhones && <div className="phone-panel">
         {status.connected && <p>当前 Player · {status.device.deviceName} {status.device.deviceModel} {phones?.ip} · {status.device.os} · Unity {status.device.unityVersion || '未知'} · 应用 {status.device.appVersion || '未知'}</p>}

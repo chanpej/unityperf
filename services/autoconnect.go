@@ -7,8 +7,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"time"
-	"unityperf/internal/adbforward"
 
 	"unityperf/internal/protocol"
 	"unityperf/internal/unityprofiler"
@@ -159,30 +157,10 @@ func (p *PerfService) SetConnectPhoneIP(value string) error {
 	return nil
 }
 
-// Connect App sends the literal Origin "null". Verify its socket peer against authorized ADB devices.
-func (p *PerfService) trustedConnectPhone(parent context.Context, host string) bool {
-	ip := net.ParseIP(host)
-	if !ip.IsGlobalUnicast() {
-		return false
-	}
+// Connect App sends a literal null Origin. An optional address pins it to one phone.
+func (p *PerfService) trustedConnectPhone(_ context.Context, host string) bool {
 	p.mu.Lock()
 	selected := p.connectPhoneIP
 	p.mu.Unlock()
-	if selected != "" {
-		return ip.Equal(net.ParseIP(selected))
-	}
-	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
-	defer cancel()
-	run := p.adbRun
-	out, err := run(ctx, "devices", "-l")
-	if err != nil {
-		return false
-	}
-	for _, device := range adbforward.ParseDevices(out) {
-		info, err := run(ctx, "-s", device.Serial, "shell", phoneProbe)
-		if err == nil && ip.Equal(net.ParseIP(readPhone(device, info).IP)) {
-			return true
-		}
-	}
-	return false
+	return selected == "" || net.ParseIP(selected).Equal(net.ParseIP(host))
 }
