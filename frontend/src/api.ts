@@ -28,6 +28,7 @@ export const api = {
   connectUSB: (serial = '', packageId = ''): Promise<Handshake> => PerfService.ConnectUSB(serial, packageId),
   disconnect: (): Promise<void> => PerfService.Disconnect(),
   status: (): Promise<Status> => PerfService.Status(),
+  adbLogTail: (serial: string, buffer: string, limit: number) => PerfService.ReadADBLogs(serial, buffer, limit),
   playerLogs: async (after: number) => await PerfService.PlayerLogs(after) ?? [],
   frames: (offset: number, limit: number): Promise<FrameData[]> =>
     PerfService.Frames(offset, limit).then((rows) => rows ?? []),

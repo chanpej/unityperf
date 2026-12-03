@@ -551,9 +551,9 @@ func (d *Decoder) Feed(body []byte) error {
 	if st.haveSeq && chunk.Seq != st.nextSeq {
 		d.stats.LastError = fmt.Sprintf("线程 %#x 分块序号断裂：收到 %d，期望 %d", chunk.ThreadID, chunk.Seq, st.nextSeq)
 		missing := uint32(chunk.Seq) - uint32(st.nextSeq)
-		if st.isMain && d.header.FormatVersion == protocol.Tuanjie2022StreamVersion && missing < 1<<31 {
+		if st.isMain && !isMeta && missing < 1<<31 {
 			d.stats.MissingMainChunks += uint64(missing)
-			d.waitForTuanjieFrame(st)
+			d.waitForMainFrame(st)
 		} else {
 			st.desynced = true
 			if !isMeta && !st.isMain {
@@ -567,7 +567,7 @@ func (d *Decoder) Feed(body []byte) error {
 	st.haveSeq = true
 	st.nextSeq = chunk.Seq + 1
 	if st.waitingForFrame {
-		if !st.isTuanjieFrameStart(chunk.Payload) {
+		if !st.isMainFrameStart(chunk.Payload, d.header.FormatVersion == protocol.Tuanjie2022StreamVersion) {
 			d.stats.DiscardedMainChunks++
 			return nil
 		}
@@ -716,9 +716,9 @@ func (d *Decoder) decodeEventRecord(st *threadStream, c *cursor) error {
 		st.stack = append(st.stack, sampleEntry{markerID: id, startNS: ts})
 	case recEnd:
 		c.u16()
-		c.u32()
+		id := c.u32()
 		ts := c.i64()
-		d.closeSample(st, ts)
+		d.closeMatchingSample(st, id, ts)
 	case recCounter:
 		c.u16()
 		id := c.u32()
@@ -858,6 +858,9 @@ const maxOpenSnapshotDepth = 64
 
 // rollFrame 收尾上一帧并开启新帧。
 func (d *Decoder) rollFrame(index uint32, ts int64, st *threadStream) {
+	st.lastFrameIndex = index
+	st.lastFrameNS = ts
+	st.haveFrameBoundary = true
 	if prev := d.frame; prev != nil {
 		d.flushOpenSamples(st, prev, ts)
 		prev.emit(d, ts)

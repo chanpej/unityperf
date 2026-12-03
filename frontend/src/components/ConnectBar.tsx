@@ -21,6 +21,7 @@ interface Props {
   autoconnectAddresses?: string[];
   onClear: () => void;
   onMemory?: () => void;
+  onADBLogs?: () => void;
   onUnityLogs?: () => void;
 }
 
@@ -36,7 +37,7 @@ export function ConnectBar({
   onAutoconnect,
   autoconnectAddresses,
   onClear,
-  onMemory, onUnityLogs,
+  onMemory, onUnityLogs, onADBLogs,
 }: Props) {
   const [showPhones, setShowPhones] = useState(false);
   const [connectPhoneIP, setConnectPhoneIP] = useState(() => readSetting('connectPhoneIP') ?? '');
@@ -177,6 +178,7 @@ export function ConnectBar({
       <div className="connect-bar-spacer" />
       {onUnityLogs && <button type="button" className="btn" onClick={onUnityLogs}>Unity 日志</button>}
       {onMemory && <button type="button" className="btn" onClick={onMemory}>Memory Profile</button>}
+      {onADBLogs && <button type="button" className="btn" onClick={onADBLogs}>ADB 日志</button>}
       <span className="frame-counter mono" title="累计采集帧数">
         {status.totalFrames.toLocaleString()} 帧
       </span>

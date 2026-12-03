@@ -137,3 +137,28 @@ it('limits previews to the chosen line count and shows the complete selected log
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Game.Run' } });
   expect(detail.querySelector('pre')).not.toBeInTheDocument();
 });
+
+const saveUnityText = vi.hoisted(() => vi.fn());
+vi.mock('@wailsio/runtime', () => ({ Dialogs: { SaveFile: async () => 'unity.txt' } }));
+vi.mock('../../bindings/unityperf/services/perfservice', () => ({ SaveADBLogText: saveUnityText }));
+it('shift-selects a range and exports the full Unity entries in chronological order', async () => {
+  const entries = ['skip', 'warning\nstack one', 'middle', 'error\nstack two'].map((text, i) => ({id:i+1, receivedAt:1000+i, level:['Log','Warning','Log','Error'][i], text}));
+  render(<UnityLogView fetchLogs={async after => entries.filter(row => row.id>after)} />);
+  fireEvent.click(await screen.findByLabelText('选择第 4 条日志'));
+  fireEvent.click(screen.getByLabelText('选择第 2 条日志'), { shiftKey:true });
+  await act(async () => { fireEvent.click(screen.getByRole('button', {name:'导出选中 (3)'})); });
+  const expected = entries.slice(1).map(log => `[${new Date(log.receivedAt).toISOString()}] [${log.level}] ${log.text}`).join('\n');
+  expect(saveUnityText).toHaveBeenCalledWith('unity.txt', expected);
+});
+
+it('clears selected Unity entries while preserving the cursor for new logs', async () => {
+  const row = {id:50, receivedAt:1000, level:'Log', text:'old record'};
+  const fetchLogs = vi.fn().mockResolvedValueOnce([row]).mockResolvedValue([{...row,id:51,text:'new record'}]);
+  const view = render(<UnityLogView fetchLogs={fetchLogs} />);
+  fireEvent.click(await screen.findByLabelText('选择第 1 条日志'));
+  fireEvent.click(screen.getByRole('button',{name:'清空日志'}));
+  expect(screen.queryByText('old record')).toBeNull();
+  expect(screen.getByRole('button',{name:'导出选中 (0)'})).toBeDisabled();
+  view.unmount(); render(<UnityLogView fetchLogs={fetchLogs} />);
+  await screen.findByText('new record'); expect(fetchLogs).toHaveBeenLastCalledWith(50);
+});

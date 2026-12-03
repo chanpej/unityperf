@@ -27,6 +27,13 @@ import * as unityprofiler$0 from "../internal/unityprofiler/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * ADBLogTail reads a bounded snapshot without consuming or clearing the device log buffers.
+ */
+export function ADBLogTail(serial: string): $CancellablePromise<string> {
+    return $Call.ByID(35536723, serial);
+}
+
 export function Analyze(): $CancellablePromise<analyzer$0.Report> {
     return $Call.ByID(2853945800);
 }
@@ -162,11 +169,19 @@ export function PlayerLogs(after: number): $CancellablePromise<$models.PlayerLog
     return $Call.ByID(993932978, after);
 }
 
+export function ReadADBLogs(serial: string, buffer: string, limit: number): $CancellablePromise<string> {
+    return $Call.ByID(2697668814, serial, buffer, limit);
+}
+
 /**
  * RevealExport selects the saved capture in the system file manager.
  */
 export function RevealExport(path: string): $CancellablePromise<void> {
     return $Call.ByID(3393318063, path);
+}
+
+export function SaveADBLogText(path: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(2209732935, path, text);
 }
 
 export function ScreenFilmstrip(offset: number, count: number, selected: number): $CancellablePromise<$models.ScreenFilmstrip> {

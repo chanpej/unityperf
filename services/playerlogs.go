@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"net"
 	"time"
 
 	"unityperf/internal/adbforward"
@@ -48,22 +49,41 @@ func (p *PerfService) PlayerLogs(after int64) []PlayerLog {
 func (p *PerfService) onPlayerLog(level, text string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if text != "" && (p.incoming != nil || p.transport == "adb") {
+	if text != "" && (p.incoming != nil || p.transport == "adb" || p.transport == "tcp") {
 		p.playerLogs.append(level, text)
 	}
 }
 
-func (p *PerfService) startUSBLogsLocked(run adbforward.Runner, serial, packageID string) {
+func (p *PerfService) startAndroidLogsLocked(run adbforward.Runner, serial, packageID, host string) {
 	if p.usbLogCancel != nil {
 		p.usbLogCancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.usbLogCancel = cancel
 	go func() {
+		if host != "" {
+			devices, err := adbforward.ListDevices(run)
+			if err != nil {
+				return
+			}
+			for _, device := range devices {
+				probe, cancelProbe := context.WithTimeout(ctx, 3*time.Second)
+				info, err := run(probe, "-s", device.Serial, "shell", phoneProbe)
+				cancelProbe()
+				if err == nil && net.ParseIP(host).Equal(net.ParseIP(readPhone(device, info).IP)) {
+					serial = device.Serial
+					break
+				}
+			}
+			if serial == "" || ctx.Err() != nil {
+				return
+			}
+			packageID = adbforward.ForegroundPackage(run, serial)
+		}
 		err := adbforward.StreamUnityLogs(ctx, run, serial, packageID, func(level, text string) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			if ctx.Err() == nil && p.transport == "adb" {
+			if ctx.Err() == nil && (p.transport == "adb" || p.transport == "tcp") {
 				p.playerLogs.append(level, text)
 			}
 		})

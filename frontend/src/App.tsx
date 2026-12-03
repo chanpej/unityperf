@@ -17,6 +17,7 @@ import { FrameTable } from './components/FrameTable';
 import { AnalysisView } from './components/AnalysisView';
 import { ProfilerView } from './components/ProfilerView';
 import { StatusBar } from './components/StatusBar';
+import { ADBLogView } from './components/ADBLogView';
 import { UnityLogView } from './components/UnityLogView';
 
 const LIVE_REFRESH_MS = 200;
@@ -39,6 +40,7 @@ const overlayTitle: Record<OverlayId, string> = {
   frames: '帧数据',
   analysis: '诊断',
   logs: 'Unity 日志',
+  adbLogs: 'ADB 日志',
 };
 
 const windowControls = createWindowControls(Window as unknown as import('./lib/window').WindowAPI);
@@ -257,6 +259,7 @@ function App() {
             autoconnectAddresses={autoconnectAddresses}
             onClear={onClear}
             onMemory={() => guard(api.showMemoryWindow)}
+            onADBLogs={() => setOverlay('adbLogs')}
             onUnityLogs={() => setOverlay('logs')}
           />
 
@@ -292,7 +295,7 @@ function App() {
         title={overlay ? overlayTitle[overlay] : ''}
         open={overlay !== null}
         onClose={() => setOverlay(null)}
-        wide={overlay === 'frames' || overlay === 'logs'}
+        wide={overlay === 'frames' || overlay === 'logs' || overlay === 'adbLogs'}
       >
         {overlay === 'frames' && (
           <div className="frames-view">
@@ -302,6 +305,7 @@ function App() {
         {overlay === 'analysis' && (
           <AnalysisView analyze={api.analyze} />
         )}
+        {overlay === 'adbLogs' && <ADBLogView phones={phones?.devices ?? []} read={api.adbLogTail} />}
         {overlay === 'logs' && <UnityLogView fetchLogs={api.playerLogs} miniGame={status.transport === 'autoconnect'} />}
       </AppDialog>
     </div>

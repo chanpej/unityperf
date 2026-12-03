@@ -195,3 +195,31 @@ func TestSessionSurvivesPlayerPause(t *testing.T) {
 		t.Fatalf("恢复后应继续出帧: pause前=%d 之后=%d", before, after)
 	}
 }
+
+func TestNativeMainStreamRecoversAfterForwardGap(t *testing.T) {
+	raw := SampleProfilerCapture()[:2]
+	boundary := func(id uint32, ts int64) []byte { var w RecordWriter; w.FrameBoundary(id, ts); return w.Bytes() }
+	initial := append(boundary(100, 1000), boundary(101, 2000)...)
+	raw = append(raw, EncodeChunk(32711, fakeMainThreadID, append(initial, 0x22)),
+		EncodeChunk(36289, fakeMainThreadID, []byte{0xaf, 0xff}),
+		EncodeChunk(36290, fakeMainThreadID, boundary(100, 3000)),
+		EncodeChunk(36291, fakeMainThreadID, boundary(102, 1500)),
+		EncodeChunk(36292, fakeMainThreadID, append(boundary(110, 9000), boundary(111, 10000)...)))
+	d := NewDecoder(nil)
+	for _, chunk := range raw {
+		if err := d.Feed(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := d.Stats()
+	if st.Desynced || st.WaitingForFrame || st.MissingMainChunks != 3577 || st.FrameResyncs != 1 || st.DiscardedMainChunks != 3 {
+		t.Fatal(st)
+	}
+	frames, err := ReplayFrames(raw)
+	if err != nil || len(frames) != 2 {
+		t.Fatal(len(frames), err)
+	}
+	if frames[0].Summary.FrameIndex != 100 || frames[1].Summary.FrameIndex != 110 || frames[1].PlayerStartNS != 9000 || frames[1].PlayerEndNS != 10000 {
+		t.Fatal("invalid recovered frames", frames)
+	}
+}

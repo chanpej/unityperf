@@ -44,7 +44,7 @@ func StreamUnityLogs(ctx context.Context, run Runner, serial, packageID string, 
 	if err != nil || pid <= 0 {
 		return fmt.Errorf("未找到 Unity 应用进程 %s", packageID)
 	}
-	cmd := procutil.CommandContext(ctx, "adb", adbArgs(serial, "logcat", "--pid", strconv.Itoa(pid), "-v", "brief", "-T", "1", "-s", "Unity:V")...)
+	cmd := procutil.CommandContext(ctx, "adb", adbArgs(serial, "logcat", "--pid", strconv.Itoa(pid), "-v", "brief", "-T", "500", "-s", "Unity:V")...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

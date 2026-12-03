@@ -1344,3 +1344,27 @@ func TestIsLostConnection(t *testing.T) {
 		t.Fatal("Windows RST 应算连接丢失")
 	}
 }
+
+func TestUnity2022EndClosesMatchingMarkerBeforeNextFrame(t *testing.T) {
+	var frames []FrameSnapshot
+	d := NewDecoder(func(frame FrameSnapshot) { frames = append(frames, frame) })
+	header := EncodeStreamHeader(StreamHeader{FormatVersion: Unity2022StreamVersion, MainThreadID: 42}, 2022, 3, 62, 2, 3)
+	var meta, events RecordWriter
+	meta.MarkerDef(1, 0, catScripts, "Update")
+	meta.MarkerDef(2, 0, catScripts, "Instantiate")
+	events.FrameBoundary(1, 0)
+	events.Begin(1, 1)
+	events.Begin(2, 2)
+	events.Begin(2, 3)
+	events.End(1, 8)
+	events.FrameBoundary(2, 10)
+	events.FrameBoundary(3, 20)
+	for _, chunk := range [][]byte{header, EncodeChunk(0, metaThreadID, meta.Bytes()), EncodeChunk(0, 42, events.Bytes())} {
+		if err := d.Feed(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(frames) != 2 || findSample(frames[0].Hierarchy, "Update") == nil || findSample(frames[1].Hierarchy, "Instantiate") != nil {
+		t.Fatal("unmatched children escaped into following frame")
+	}
+}

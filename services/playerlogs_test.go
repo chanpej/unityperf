@@ -3,8 +3,10 @@ package services
 import (
 	"context"
 	"net"
+	"os"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestDefaultAutoconnectPortBusyAndUSBRetry(t *testing.T) {
@@ -61,4 +63,37 @@ func TestPlayerLogsRetainLatestEntriesAndUseCursor(t *testing.T) {
 	if batch := service.PlayerLogs(latest - 1); len(batch) != 1 || batch[0].ID != latest {
 		t.Fatalf("unexpected incremental result: %+v", batch)
 	}
+}
+
+func TestDirectPlayerLogs(t *testing.T) {
+	svc := newTestService()
+	defer svc.ServiceShutdown()
+	svc.transport = "tcp"
+	svc.onPlayerLog("Warning", "Player log")
+	logs := svc.PlayerLogs(0)
+	if len(logs) != 1 || logs[0].Text != "Player log" {
+		t.Fatal(logs)
+	}
+}
+
+func TestDirectAndroidDeviceLogs(t *testing.T) {
+	host := os.Getenv("UNITYPERF_TEST_LOG_PHONE_IP")
+	if host == "" {
+		t.Skip("requires authorized Android Player")
+	}
+	svc := newTestService()
+	defer svc.ServiceShutdown()
+	svc.mu.Lock()
+	svc.transport = "tcp"
+	svc.startAndroidLogsLocked(svc.adbRun, "", "", host)
+	svc.mu.Unlock()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if logs := svc.PlayerLogs(0); len(logs) > 0 {
+			t.Logf("received %d log entries", len(logs))
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	t.Fatal("no Unity log from matching Android device")
 }

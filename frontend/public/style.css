@@ -1399,3 +1399,14 @@ code {
 .memory-library nav { position:sticky;top:0; }.memory-library button[aria-pressed] {color:var(--text-dim);background:transparent;border:0;padding:5px;cursor:pointer;}
 .memory-library button[aria-pressed=true] {color:var(--accent);background:var(--bg-hover);}.memory-library .memory-record {display:grid; gap:4px;width:100%;text-align:left;padding:9px 14px;overflow-wrap:anywhere;}
 .memory-library table {width:100%;border-collapse:collapse;}.memory-library th,.memory-library td {text-align:right;padding:4px 8px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums;}.memory-library th:first-child,.memory-library td:first-child {text-align:left;}
+
+.adb-log-tools { flex-wrap:wrap; }
+.adb-log-tools input.input {width:120px; flex:1; min-width:65px;}
+.adb-log-entry,.adb-log-context pre {white-space:pre-wrap; overflow-wrap:anywhere; user-select:text;}
+.adb-log-context {max-height:34%;overflow:auto; padding:6px;border-top:1px solid var(--border);}
+
+.adb-log-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; }
+.adb-log-row[data-picked=true] { background:rgba(56,189,248,.16); }
+.adb-log-row .adb-log-entry { display:block; }
+.adb-log-entry[data-priority=W], .adb-log-context [data-priority=W], .unity-log-entry[data-level=Warning] .unity-log-preview, .unity-log-detail [data-level=Warning] { color:var(--warn); }
+.adb-log-entry:is([data-priority=E],[data-priority=F],[data-priority=A]), .adb-log-context :is([data-priority=E],[data-priority=F],[data-priority=A]), .unity-log-entry:is([data-level=Error],[data-level=Assert],[data-level=Exception]) .unity-log-preview, .unity-log-detail :is([data-level=Error],[data-level=Assert],[data-level=Exception]) { color:var(--bad); }

@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-func (d *Decoder) waitForTuanjieFrame(st *threadStream) {
+func (d *Decoder) waitForMainFrame(st *threadStream) {
 	st.buf = st.buf[:0]
 	clear(st.stack)
 	st.stack = st.stack[:0]
@@ -14,15 +14,22 @@ func (d *Decoder) waitForTuanjieFrame(st *threadStream) {
 	d.stats.WaitingForFrame = true
 }
 
-func (st *threadStream) isTuanjieFrameStart(payload []byte) bool {
-	if len(payload) < 16 || binary.LittleEndian.Uint32(payload) != recFrame {
+func (st *threadStream) isMainFrameStart(payload []byte, aligned bool) bool {
+	indexOffset := 2 // Unity uses a one-byte opcode and flags; Tuanjie aligns the opcode to four bytes.
+	if aligned {
+		indexOffset = 4
+	}
+	if len(payload) < indexOffset+12 || payload[0] != recFrame || payload[1] != 0 {
+		return false
+	}
+	if aligned && binary.LittleEndian.Uint32(payload) != recFrame {
 		return false
 	}
 	if !st.haveFrameBoundary {
 		return true
 	}
-	indexDelta := binary.LittleEndian.Uint32(payload[4:]) - st.lastFrameIndex
-	timestamp := int64(binary.LittleEndian.Uint64(payload[8:]))
+	indexDelta := binary.LittleEndian.Uint32(payload[indexOffset:]) - st.lastFrameIndex
+	timestamp := int64(binary.LittleEndian.Uint64(payload[indexOffset+4:]))
 	return indexDelta > 0 && indexDelta < 1<<31 && timestamp > st.lastFrameNS
 }
 
@@ -122,9 +129,6 @@ func (d *Decoder) decodeTuanjieEvent(st *threadStream, c *cursor) error {
 		index := c.u32()
 		ts := c.i64()
 		if st.isMain {
-			st.lastFrameIndex = index
-			st.lastFrameNS = ts
-			st.haveFrameBoundary = true
 			d.rollFrame(index, ts, st)
 		} else {
 			d.rollWorkerFrame(index, ts, st)
@@ -147,7 +151,7 @@ func (d *Decoder) decodeTuanjieEvent(st *threadStream, c *cursor) error {
 			markerID = c.u32()
 		}
 		endNS := c.i64()
-		d.closeTuanjieSample(st, markerID, endNS)
+		d.closeMatchingSample(st, markerID, endNS)
 	case recCounter:
 		c.skip(4)
 		id := c.u32()
@@ -177,7 +181,7 @@ func (d *Decoder) decodeTuanjieEvent(st *threadStream, c *cursor) error {
 	return nil
 }
 
-func (d *Decoder) closeTuanjieSample(st *threadStream, markerID uint32, endNS int64) {
+func (d *Decoder) closeMatchingSample(st *threadStream, markerID uint32, endNS int64) {
 	for index := len(st.stack) - 1; index >= 0; index-- {
 		if st.stack[index].markerID != markerID {
 			continue

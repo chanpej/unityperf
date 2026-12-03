@@ -366,7 +366,7 @@ func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Ha
 		p.usbPackage = packageID
 		p.liveHS = hs
 		p.loadedHS = hs
-		p.startUSBLogsLocked(run, dev.Serial, packageID)
+		p.startAndroidLogsLocked(run, dev.Serial, packageID, "")
 		p.mu.Unlock()
 		p.ConnectedPhones()
 		if old != nil && (old.LocalPort != tun.LocalPort || old.Remote != tun.Remote) {
@@ -432,6 +432,9 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 	p.liveHost = host
 	p.livePort = port
 	p.liveKind = transport
+	if transport == "tcp" && net.ParseIP(host).IsGlobalUnicast() {
+		p.startAndroidLogsLocked(p.adbRun, "", "", host)
+	}
 	p.liveHS = hs
 	p.loadedHS = hs
 	p.mu.Unlock()
@@ -932,6 +935,10 @@ func (p *PerfService) onRaw(body []byte) {
 
 func (p *PerfService) onClosed(err error) {
 	p.mu.Lock()
+	if p.usbLogCancel != nil {
+		p.usbLogCancel()
+		p.usbLogCancel = nil
+	}
 	want := p.wantLive
 	if !want {
 		p.lastErr = ""
