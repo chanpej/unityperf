@@ -46,9 +46,17 @@ func ServeAutoconnect(listener net.Listener, handle func(net.Conn), trustedPhone
 				Subprotocols:   []string{"binary"},
 				OriginPatterns: []string{"servicewechat.com", "*.servicewechat.com"},
 			}
-			if origins := request.Header.Values("Origin"); len(origins) == 1 && origins[0] == "null" && trustedPhone != nil {
-				host, _, err := net.SplitHostPort(request.RemoteAddr)
-				options.InsecureSkipVerify = err == nil && trustedPhone(request.Context(), host)
+			if origins := request.Header.Values("Origin"); len(origins) == 1 {
+				switch origins[0] {
+				case "weapp://wechat-game-runtime":
+					// iOS WeChat uses a custom-scheme Origin for its game runtime.
+					options.InsecureSkipVerify = true
+				case "null":
+					if trustedPhone != nil {
+						host, _, err := net.SplitHostPort(request.RemoteAddr)
+						options.InsecureSkipVerify = err == nil && trustedPhone(request.Context(), host)
+					}
+				}
 			}
 			socket, err := websocket.Accept(w, request, options)
 			if err != nil {

@@ -77,7 +77,7 @@ func TestAutoconnectReceivesTuanjieFrames(t *testing.T) {
 	if status := service.Status(); !status.Reconnecting || status.Transport != autoConnectTransport {
 		t.Fatalf("unexpected listener status: %+v", status)
 	}
-	for _, origin := range []string{"https://servicewechat.com", "null"} {
+	for _, origin := range []string{"https://servicewechat.com", "null", "weapp://wechat-game-runtime"} {
 		player, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{"binary"}, HTTPHeader: http.Header{"Origin": []string{origin}}})
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +180,7 @@ func TestConnectAppOpaqueOrigin(t *testing.T) {
 	for _, tc := range []struct {
 		origin           string
 		trusted, allowed bool
-	}{{"null", true, true}, {"null", false, false}, {"https://other.invalid", true, false}, {"https://servicewechat.com", false, true}} {
+	}{{"null", true, true}, {"null", false, false}, {"https://other.invalid", true, false}, {"https://servicewechat.com", false, true}, {"weapp://wechat-game-runtime", false, true}, {"https://wechat-game-runtime", false, false}, {"weapp://wechat-game-runtime.invalid", false, false}} {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
