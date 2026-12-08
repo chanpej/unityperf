@@ -145,6 +145,10 @@ export function Frames(offset: number, limit: number): $CancellablePromise<proto
     return $Call.ByID(1324214342, offset, limit);
 }
 
+export function GetMemoryCaptureProgress(): $CancellablePromise<$models.MemoryCaptureProgress> {
+    return $Call.ByID(4200906772);
+}
+
 /**
  * ImportCapture loads either a native .upac archive or a Unity Editor .data
  * file. .upac is the native lossless PD3U session format.

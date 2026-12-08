@@ -109,3 +109,13 @@ func (s *Session) receiveMemory(conn net.Conn, msg Message) {
 		}
 	}
 }
+
+// MemoryCaptureProgress reports bytes already received without copying snapshot data.
+func (s *Session) MemoryCaptureProgress() (bool, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.memory == nil {
+		return false, 0
+	}
+	return s.memory.started, s.memory.data.Len()
+}

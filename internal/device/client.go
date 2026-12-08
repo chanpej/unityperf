@@ -102,3 +102,7 @@ func (c *Client) Close() {
 }
 
 func (c *Client) CaptureMemory(ctx context.Context) ([]byte, error) { return c.sess.CaptureMemory(ctx) }
+
+func (c *Client) MemoryCaptureProgress() (bool, int) {
+	return c.sess.MemoryCaptureProgress()
+}

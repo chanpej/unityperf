@@ -86,6 +86,7 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 	}
 	p.session.ClearAll()
 	p.captureGeneration++
+	p.archiveNotes = nil
 	p.memoryEntries = nil
 	p.capturePhone = nil
 	p.resetScreenLocked(true)

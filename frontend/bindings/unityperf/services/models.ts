@@ -50,6 +50,11 @@ export interface ImportProgressEvent {
     "fileName": string;
 }
 
+export interface MemoryCaptureProgress {
+    "phase": string;
+    "receivedBytes": number;
+}
+
 export interface MemoryLibrary {
     "session": string;
     "records": MemoryRecord[] | null;

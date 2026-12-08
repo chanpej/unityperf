@@ -12,6 +12,7 @@ export type {
     HeavySample,
     HeavyThread,
     ImportProgressEvent,
+    MemoryCaptureProgress,
     MemoryLibrary,
     MemoryRecord,
     MemorySample,

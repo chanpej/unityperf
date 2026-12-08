@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MemorySample } from '../../bindings/unityperf/services/models';
 import { isUserCancelled } from '../lib/userCancel';
 
@@ -7,7 +7,35 @@ export const snapshotCaptured = 'unityperf-memory-captured';
 export function MemoryCaptureButton({ miniGame, connected }: { miniGame?: boolean; connected?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [progress, setProgress] = useState({ phase: 'preparing', receivedBytes: 0 });
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    let active = true;
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const service = await import('../../bindings/unityperf/services/perfservice');
+        const next = await service.GetMemoryCaptureProgress();
+        if (active && next.phase) setProgress(next);
+      } catch { /* The capture request reports operation errors. */ }
+      if (active) {
+        setElapsed(Math.floor((Date.now() - started) / 1000));
+        timer = setTimeout(poll, 500);
+      }
+    }
+    void poll();
+    return () => { active = false; clearTimeout(timer); };
+  }, [busy]);
+  const phases: Record<string, string> = {
+    preparing: '准备采集', waiting: '等待手机生成并发送快照',
+    generating: '手机正在生成快照', receiving: '正在接收快照',
+    downloading: '正在下载快照', converting: '正在转换快照',
+    analyzing: '正在解析内存信息', saving: '正在加入当前会话',
+  };
   async function capture() {
+    setProgress({ phase: 'preparing', receivedBytes: 0 }); setElapsed(0);
     setBusy(true); setMessage('');
     try {
       const service = await import('../../bindings/unityperf/services/perfservice');
@@ -18,5 +46,6 @@ export function MemoryCaptureButton({ miniGame, connected }: { miniGame?: boolea
     finally { setBusy(false); }
   }
   return <><button type="button" className="btn ghost" disabled={busy || (miniGame && !connected)} onClick={capture}>Memory Profiler Capture</button>
-    {(busy || message) && <small role="status">{busy ? '正在采集内存快照…' : message}</small>}</>;
+    {busy && <progress aria-label="内存快照采集进度" style={{ width: 96 }} />}
+    {(busy || message) && <small role="status">{busy ? `${phases[progress.phase] || '正在采集内存快照'} · 已用 ${elapsed} 秒${progress.receivedBytes > 0 ? ` · 已接收 ${(progress.receivedBytes / 1048576).toFixed(1)} MiB` : ''}` : message}</small>}</>;
 }

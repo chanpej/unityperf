@@ -41,10 +41,19 @@ func TestMemoryRequestDrainsCancelledStreamBeforeRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.receiveMemory(client, Message{ID: memoryBegin})
+	if started, size := s.MemoryCaptureProgress(); !started || size != 0 {
+		t.Fatalf("begin progress: %v %d", started, size)
+	}
 	for _, chunk := range []string{"new ", "data"} {
 		s.receiveMemory(client, Message{ID: memoryChunk, Body: []byte(chunk)})
 	}
+	if started, size := s.MemoryCaptureProgress(); !started || size != len("new data") {
+		t.Fatalf("transfer progress: %v %d", started, size)
+	}
 	s.receiveMemory(client, Message{ID: memoryEnd})
+	if started, size := s.MemoryCaptureProgress(); started || size != 0 {
+		t.Fatalf("completed progress: %v %d", started, size)
+	}
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}

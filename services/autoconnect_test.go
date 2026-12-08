@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -78,6 +79,9 @@ func TestAutoconnectReceivesTuanjieFrames(t *testing.T) {
 		t.Fatalf("unexpected listener status: %+v", status)
 	}
 	for _, origin := range []string{"https://servicewechat.com", "null", "weapp://wechat-game-runtime"} {
+		// Clearing while listening (including between reconnects) must not disable
+		// the raw recording while decoded frames continue to arrive.
+		service.Clear()
 		player, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{"binary"}, HTTPHeader: http.Header{"Origin": []string{origin}}})
 		if err != nil {
 			t.Fatal(err)
@@ -118,6 +122,7 @@ func TestAutoconnectReceivesTuanjieFrames(t *testing.T) {
 		write(cleanLogID, append([]byte{2, 0, 0, 0}, []byte("握手日志\x00")...))
 		header := unityprofiler.EncodeStreamHeader(unityprofiler.StreamHeader{FormatVersion: protocol.Tuanjie2022StreamVersion}, 2022, 3, 62, 4, 13)
 		write(unityprofiler.MsgIDProfilerData, header)
+		write(unityprofiler.MsgIDProfilerData, unityprofiler.EncodeChunk(0, -1, nil))
 		start := make([]byte, 0, 100)
 		for _, word := range []uint32{0x22, 1, 100_000_000, 0, 0x24, 0, 22, 100_000_000, 0, 0x25, 0, 22, 115_000_000, 0, 0x22, 2, 116_000_000, 0} {
 			start = binary.LittleEndian.AppendUint32(start, word)
@@ -129,6 +134,14 @@ func TestAutoconnectReceivesTuanjieFrames(t *testing.T) {
 		write(forwarderID, []byte("UnityPerfAgent.Log/1\x00\x04旧版转发日志"))
 		write(unityprofiler.MsgIDProfilerData, unityprofiler.EncodeChunk(1, 0, start[32:]))
 		waitAutoconnect(t, ctx, func() bool { return service.FrameCount() == previous+1 && service.Status().Connected })
+		archive := filepath.Join(t.TempDir(), "after-clear.upac")
+		if err := service.ExportCapture(archive); err != nil {
+			t.Fatalf("export after clearing offline listener: %v", err)
+		}
+		replay := newTestService()
+		if count, err := replay.ImportCapture(archive); err != nil || count != 1 {
+			t.Fatalf("replay after clearing offline listener: %d, %v", count, err)
+		}
 		logs := service.PlayerLogs(previousLogID)
 		if len(logs) != 4 || logs[0].Level != "Warning" || logs[0].Text != "握手日志" || logs[1].Level != "Exception" || logs[1].Text != "异常\nPlayer.Update()" || logs[2].Level != "Warning" || logs[2].Text != "小游戏转发日志" {
 			t.Fatalf("unexpected Player logs: %+v", logs)

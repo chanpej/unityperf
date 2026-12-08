@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
 	"unityperf/internal/screenshots"
 	"unityperf/internal/unityprofiler"
@@ -53,9 +54,12 @@ type PhoneInfo struct {
 type archiveMetadata struct {
 	protocol.Handshake
 	Phone *PhoneInfo `json:"phone,omitempty"`
+	Notes []string   `json:"notes,omitempty"`
 }
 
 type File struct {
+	Frames    []profileframe.Frame
+	Notes     []string
 	Memory    []MemoryEntry
 	Phone     *PhoneInfo
 	Handshake protocol.Handshake
@@ -107,7 +111,7 @@ func SaveFile(path string, file File) error {
 }
 
 func SaveFileWithProgress(path string, file File, progress func(done, total int)) error {
-	if len(file.Raw) == 0 && len(file.Memory) == 0 {
+	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 {
 		return ErrNoRawData
 	}
 	out, err := os.CreateTemp(filepath.Dir(path), ".upac-*.tmp")
@@ -131,7 +135,7 @@ func Encode(w io.Writer, file File) error {
 }
 
 func encode(w io.Writer, file File, progress func(done, total int)) error {
-	if len(file.Raw) == 0 && len(file.Memory) == 0 {
+	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 {
 		return ErrNoRawData
 	}
 	if len(file.Raw) > maxChunks {
@@ -140,7 +144,7 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	if err := validateDictionary(file.Raw); err != nil {
 		return err
 	}
-	metadata, err := json.Marshal(archiveMetadata{Handshake: file.Handshake, Phone: file.Phone})
+	metadata, err := json.Marshal(archiveMetadata{Handshake: file.Handshake, Phone: file.Phone, Notes: file.Notes})
 	if err != nil {
 		return fmt.Errorf("编码握手信息失败：%w", err)
 	}
@@ -156,10 +160,17 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 		}
 		flags = screenFlag
 	}
+	if len(file.Frames) > 0 && len(file.Raw) > 0 {
+		return errors.New("archive cannot contain both raw and decoded frames")
+	}
 	version := Version
 	if len(file.Memory) > 0 {
 		version = memoryVersion
 		flags |= memoryFlag
+	}
+	if len(file.Frames) > 0 {
+		version = framesVersion
+		flags |= framesFlag
 	}
 	if err := (header{Magic: Magic, Version: version, Flags: flags, ChunkCount: uint32(len(file.Raw)), MetaLen: uint32(len(metadata))}).writeTo(w); err != nil {
 		return err
@@ -199,7 +210,12 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 		}
 	}
 	if len(file.Memory) > 0 {
-		return writeMemory(w, file.Memory)
+		if err := writeMemory(w, file.Memory); err != nil {
+			return err
+		}
+	}
+	if len(file.Frames) > 0 {
+		return writeFrames(w, file.Frames, progress)
 	}
 	return nil
 }
@@ -223,16 +239,19 @@ func Decode(r io.Reader) (File, error) {
 	if h.Magic != Magic {
 		return File{}, ErrBadMagic
 	}
-	if h.Version != Version && h.Version != memoryVersion {
+	if h.Version != Version && h.Version != memoryVersion && h.Version != framesVersion {
 		return File{}, fmt.Errorf("%w：%d", ErrUnsupportedVersion, h.Version)
 	}
 	if h.MetaLen > maxMetadataBytes {
 		return File{}, fmt.Errorf("握手信息过大（%d 字节）", h.MetaLen)
 	}
-	if h.Flags & ^(screenFlag|memoryFlag) != 0 || (h.Version == memoryVersion) != (h.Flags&memoryFlag != 0) {
+	if h.Flags & ^(screenFlag|memoryFlag|framesFlag) != 0 ||
+		(h.Version == Version && h.Flags&(memoryFlag|framesFlag) != 0) ||
+		(h.Version == memoryVersion && (h.Flags&memoryFlag == 0 || h.Flags&framesFlag != 0)) ||
+		(h.Version == framesVersion && (h.Flags&framesFlag == 0 || h.ChunkCount != 0)) {
 		return File{}, errors.New("无效的 UPAC 功能标记")
 	}
-	if h.ChunkCount == 0 && h.Flags&memoryFlag == 0 {
+	if h.ChunkCount == 0 && h.Flags&(memoryFlag|framesFlag) == 0 {
 		return File{}, ErrNoRawData
 	}
 	if h.ChunkCount > maxChunks {
@@ -248,7 +267,7 @@ func Decode(r io.Reader) (File, error) {
 	if err := json.Unmarshal(metadata, &meta); err != nil {
 		return File{}, fmt.Errorf("握手信息损坏：%w", err)
 	}
-	out.Handshake, out.Phone = meta.Handshake, meta.Phone
+	out.Handshake, out.Phone, out.Notes = meta.Handshake, meta.Phone, meta.Notes
 	out.Raw = make([][]byte, h.ChunkCount)
 	totalRawBytes := 0
 	for i := range out.Raw {
@@ -296,6 +315,12 @@ func Decode(r io.Reader) (File, error) {
 	}
 	if h.Flags&memoryFlag != 0 {
 		out.Memory, err = readMemory(r)
+		if err != nil {
+			return File{}, err
+		}
+	}
+	if h.Flags&framesFlag != 0 {
+		out.Frames, err = readFrames(r)
 		if err != nil {
 			return File{}, err
 		}

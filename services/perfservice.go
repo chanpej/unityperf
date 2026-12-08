@@ -117,8 +117,11 @@ type PerfService struct {
 	capturePhone        *upac.PhoneInfo
 	captureGeneration   uint64
 	memoryEntries       []upac.MemoryEntry
+	archiveNotes        []string
 	historyInstance     string
 	memoryWindowMu      sync.Mutex
+	memoryCaptureMu     sync.Mutex
+	memoryProgress      MemoryCaptureProgress
 	deep                bool
 	callStacks          bool
 	lastErr             string
@@ -389,6 +392,7 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 	if fresh {
 		p.session.ClearAll()
 		p.captureGeneration++
+		p.archiveNotes = nil
 		p.memoryEntries = nil
 		p.capturePhone = nil
 		p.resetScreenLocked(true)
@@ -577,6 +581,7 @@ func (p *PerfService) Clear() {
 	} else {
 		p.session.ClearAll()
 		p.captureGeneration++
+		p.archiveNotes = nil
 		p.memoryEntries = nil
 		p.capturePhone = nil
 	}
@@ -586,7 +591,9 @@ func (p *PerfService) Clear() {
 	}
 	p.sourceFile = ""
 	p.loadedHS = protocol.Handshake{}
-	p.captureRaw = connected
+	// A listening Player can be temporarily offline. Its next connection still
+	// belongs to a live capture and must retain raw data for export.
+	p.captureRaw = connected || p.wantLive
 	p.mu.Unlock()
 	p.notifyUI()
 }
@@ -741,6 +748,11 @@ func (p *PerfService) ExportCapture(path string) error {
 	hs, _ := p.client.Handshake()
 	p.mu.Lock()
 	raw := p.session.Raw()
+	var frames []profileframe.Frame
+	if len(raw) == 0 {
+		frames = p.session.RangeFrames(0, p.session.Len())
+	}
+	notes := append([]string(nil), p.archiveNotes...)
 	if hs == (protocol.Handshake{}) {
 		hs = p.liveHS
 	}
@@ -752,12 +764,15 @@ func (p *PerfService) ExportCapture(path string) error {
 	screen := p.screenTrackLocked()
 	emit := p.emit
 	p.mu.Unlock()
-	if len(raw) == 0 && len(memory) == 0 {
+	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 {
 		return errors.New("没有可导出的性能或内存采集记录")
 	}
 	lastUpdate := time.Time{}
 	lastPercent := 0
-	archive := upac.File{Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Screen: screen}
+	if len(frames) > 0 && len(notes) == 0 {
+		notes = []string{"保存了已解析的帧数据；原始 PD3U 数据流不可用。"}
+	}
+	archive := upac.File{Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Screen: screen}
 	if err := upac.SaveFileWithProgress(path, archive, func(done, total int) {
 		percent := int(int64(done) * 99 / int64(total))
 		if emit != nil && percent > lastPercent && (done == total || time.Since(lastUpdate) >= importProgressMinInterval) {
@@ -825,6 +840,15 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}
+	if len(file.Frames) > 0 {
+		p.session.ReplaceFrames(file.Frames)
+		n, err := p.finishImport(path, file.Handshake, file.Screen, file.Phone, file.Memory)
+		p.mu.Lock()
+		p.archiveNotes = append([]string(nil), file.Notes...)
+		p.mu.Unlock()
+		p.emitImportProgress(fileName, "parse", n, n, true, &last)
+		return n, err
+	}
 	return p.importRawPD3U(path, fileName, file.Raw, file.Handshake, file.Screen, file.Phone, file.Memory, &last)
 }
 
@@ -883,6 +907,7 @@ func (p *PerfService) finishImport(path string, handshake protocol.Handshake, sc
 	p.sourceFile = path
 	p.loadedHS = handshake
 	p.captureGeneration++
+	p.archiveNotes = nil
 	p.memoryEntries = nil
 	p.memoryEntries = memory
 	p.capturePhone = phone

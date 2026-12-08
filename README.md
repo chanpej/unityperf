@@ -1,5 +1,12 @@
 # unityperf · Unity 2022 真机性能分析
 
+## v0.2.6
+
+- 修复小游戏等待连接期间清空后，帧可见却无法导出的问题。
+- 原始流缺失时支持将保留帧、调用树及可用线程时间线保存为 UPAC v4，并支持重新加载和离线分析。v4 文件需要本版本或更新版本，恢复范围见存档 notes。
+- Memory Profiler Capture 展示采集阶段、耗时及已接收 MiB。
+
+
 **本项目改编自 librashuai 的 UnityPerfAgent。** 原项目提供了独立桌面 Profiler、Unity Player 通信与性能分析的基础。本仓库沿用其 Git 历史，侧重 Android 真机录制、团结微信小游戏接入，以及把一次采样保存为 `.upac`，交给同事或分析 Skill 离线复查。感谢上游作者和贡献者。[原项目 UnityPerfAgent](https://github.com/librashuai/UnityPerfAgent) · [本项目与上游的共同提交](https://github.com/librashuai/UnityPerfAgent/commit/8d60c534a7e558025c0512820203dd735bf920fd)
 
 ## 五分钟录一次真机卡顿

@@ -119,6 +119,12 @@ func (p *PerfService) CaptureAndroidMemory() (MemorySample, error) {
 }
 
 func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
+	if !p.memoryCaptureMu.TryLock() {
+		return MemorySample{}, errors.New("已有内存快照正在采集")
+	}
+	defer p.memoryCaptureMu.Unlock()
+	p.setMemoryPhase("preparing", 0)
+	defer p.setMemoryPhase("", 0)
 	session := p.memorySession()
 	var empty MemorySample
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -140,6 +146,7 @@ func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
 	if _, err = adb("shell", "touch", prefix+".request"); err != nil {
 		return empty, err
 	}
+	p.setMemoryPhase("generating", 0)
 	for {
 		if _, err = adb("shell", "test", "-f", prefix+".ready"); err == nil {
 			break
@@ -159,15 +166,18 @@ func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
 	}
 	tmp.Close()
 	defer os.Remove(tmp.Name())
+	p.setMemoryPhase("downloading", 0)
 	if _, err = adb("pull", prefix+".snap", tmp.Name()); err != nil {
 		return empty, err
 	}
+	p.setMemoryPhase("analyzing", 0)
 	result, err := readMemorySnapshot(tmp.Name())
 	if err != nil {
 		return empty, err
 	}
 	_, _ = adb("shell", "rm", "-f", prefix+".snap", prefix+".ready")
 	result.Target = "Memory " + time.Now().Format("15:04:05.000")
+	p.setMemoryPhase("saving", 0)
 	return p.rememberMemory(session, tmp.Name(), result)
 }
 
@@ -232,6 +242,12 @@ func waitEditorSnapshot(ctx context.Context, directory string, interval time.Dur
 }
 
 func (p *PerfService) CaptureMiniGameMemory() (MemorySample, error) {
+	if !p.memoryCaptureMu.TryLock() {
+		return MemorySample{}, errors.New("已有内存快照正在采集")
+	}
+	defer p.memoryCaptureMu.Unlock()
+	p.setMemoryPhase("preparing", 0)
+	defer p.setMemoryPhase("", 0)
 	session := p.memorySession()
 	var empty MemorySample
 	p.mu.Lock()
@@ -248,20 +264,24 @@ func (p *PerfService) CaptureMiniGameMemory() (MemorySample, error) {
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+	p.setMemoryPhase("waiting", 0)
 	data, err := p.client.CaptureMemory(ctx)
 	if err != nil {
 		return empty, err
 	}
+	p.setMemoryPhase("converting", len(data))
 	if err = memsnap.ConvertPlayerSnapshot(data, f); err != nil {
 		return empty, err
 	}
 	if err = f.Close(); err != nil {
 		return empty, err
 	}
+	p.setMemoryPhase("analyzing", len(data))
 	sample, err := readMemorySnapshot(f.Name())
 	if err != nil {
 		return empty, err
 	}
 	sample.Target = "Memory " + time.Now().Format("15:04:05.000")
+	p.setMemoryPhase("saving", len(data))
 	return p.rememberMemory(session, f.Name(), sample)
 }
