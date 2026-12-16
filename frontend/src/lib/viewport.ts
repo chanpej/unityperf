@@ -2,6 +2,7 @@
 
 export const MIN_VISIBLE = 1;
 export const MAX_VISIBLE = 4000;
+export const Y_AXIS_WIDTH = 42;
 export const DEFAULT_VISIBLE = 300;
 
 export interface Viewport {

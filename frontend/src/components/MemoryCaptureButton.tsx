@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { MemorySample } from '../../bindings/unityperf/services/models';
 import { isUserCancelled } from '../lib/userCancel';
+import { MemoryStick } from 'lucide-react';
 
 export const snapshotCaptured = 'unityperf-memory-captured';
 
-export function MemoryCaptureButton({ miniGame, connected }: { miniGame?: boolean; connected?: boolean }) {
+/** compact 用于多轨模块行：按钮上显示进度，完整状态放在悬停提示里。 */
+export function MemoryCaptureButton({ miniGame, connected, compact }: { miniGame?: boolean; connected?: boolean; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState({ phase: 'preparing', receivedBytes: 0 });
@@ -45,6 +47,14 @@ export function MemoryCaptureButton({ miniGame, connected }: { miniGame?: boolea
     } catch (reason) { if (!isUserCancelled(reason)) setMessage(String(reason)); }
     finally { setBusy(false); }
   }
+  const detail = busy ? `${phases[progress.phase] || '正在采集内存快照'} · 已用 ${elapsed} 秒${progress.receivedBytes > 0 ? ` · 已接收 ${(progress.receivedBytes / 1048576).toFixed(1)} MiB` : ''}` : message;
+  if (compact) return <>
+    <button type="button" className="btn ghost mem-capture" aria-busy={busy} disabled={busy || (miniGame && !connected)} onClick={capture}
+      title={detail || (miniGame && !connected ? '连接小游戏后可采集内存快照' : 'Memory Profiler Capture：采集 Unity 内存快照并加入当前会话')}>
+      <MemoryStick size={14} aria-hidden />{busy ? `内存快照 · ${elapsed}s` : '内存快照'}
+    </button>
+    {detail && <small role="status" className={busy ? 'mem-capture-status' : 'mem-capture-status is-done'} title={detail}>{detail}</small>}
+  </>;
   return <><button type="button" className="btn ghost" disabled={busy || (miniGame && !connected)} onClick={capture}>Memory Profiler Capture</button>
     {busy && <progress aria-label="内存快照采集进度" style={{ width: 96 }} />}
     {(busy || message) && <small role="status">{busy ? `${phases[progress.phase] || '正在采集内存快照'} · 已用 ${elapsed} 秒${progress.receivedBytes > 0 ? ` · 已接收 ${(progress.receivedBytes / 1048576).toFixed(1)} MiB` : ''}` : message}</small>}</>;

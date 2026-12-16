@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
@@ -77,18 +78,28 @@ func (track Track) Nearest(epoch int, playerNS int64) (Shot, int64, bool) {
 	return shots[index], delta / int64(time.Millisecond), delta >= -int64(tolerance) && delta <= int64(tolerance)
 }
 
+func wirelessSerial(serial string) bool {
+	_, err := netip.ParseAddrPort(serial)
+	return err == nil || strings.HasSuffix(strings.TrimSuffix(serial, "."), "._adb-tls-connect._tcp")
+}
+
 func Capture(ctx context.Context, serial string) (Shot, error) {
 	started := time.Now()
-	output, err := adbCapture(ctx, serial)
 	var source image.Image
-	if err == nil {
-		source = rawScreenshot(output)
-		if source == nil {
-			started = time.Now()
-			output, err = adbCapture(ctx, serial, "-p")
-			if err == nil {
-				source, err = decodePNG(output)
-			}
+	var err error
+	if !wirelessSerial(serial) {
+		var data []byte
+		data, err = adbCapture(ctx, serial)
+		if err == nil {
+			source = rawScreenshot(data)
+		}
+	}
+	if source == nil && err == nil {
+		started = time.Now()
+		var data []byte
+		data, err = adbCapture(ctx, serial, "-p")
+		if err == nil {
+			source, err = decodePNG(data)
 		}
 	}
 	if err != nil {

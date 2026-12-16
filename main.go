@@ -3,9 +3,11 @@ package main
 import (
 	"embed"
 	"log"
+	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"unityperf/internal/capturectl"
 	"unityperf/services"
 )
 
@@ -20,11 +22,12 @@ func init() {
 }
 
 func main() {
+	session := services.NewPerfService()
 	app := application.New(application.Options{
 		Name:        "unityperf",
 		Description: "独立于 Unity Editor 的真机性能分析工具（Unity 2022）",
 		Services: []application.Service{
-			application.NewService(services.NewPerfService()),
+			application.NewService(session),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -35,20 +38,31 @@ func main() {
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "unityperf-main",
 		Title:            "unityperf",
 		Width:            1440,
 		Height:           900,
 		MinWidth:         1080,
 		MinHeight:        680,
 		Frameless:        true,
-		BackgroundColour: application.NewRGB(10, 12, 16),
+		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 		Windows: application.WindowsWindow{
-			Theme:                  application.Dark,
+			Theme:                  application.Light,
 			NonClientRegionSupport: true,
 		},
 	})
 
+	if runtime.GOOS == "windows" {
+		listener, err := capturectl.ListenDesktop(session, `D:\unityperf`, func(args capturectl.Args) {
+			app.Event.Emit("perf:control", args)
+		})
+		if err != nil {
+			log.Printf("capture control unavailable: %v", err)
+		} else {
+			defer listener.Close()
+		}
+	}
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -47,14 +47,42 @@ func ExportWithEditor(ctx context.Context, editor, destination string, chunks []
 	if err := writeEditorRaw(filepath.Join(project, "capture.raw"), chunks); err != nil {
 		return 0, err
 	}
+	times, err := recordingTimes(chunks)
+	if err != nil {
+		return 0, err
+	}
+	count, err := runEditor(ctx, editor, project, "Run")
+	if err != nil {
+		return 0, err
+	}
+	output := filepath.Join(project, "aligned.data")
+	changed, err := alignEditorFile(filepath.Join(project, "capture.data"), output, times)
+	if err != nil {
+		return 0, fmt.Errorf("对齐 Unity 帧失败：%w", err)
+	}
+	if changed {
+		count, err = runEditor(ctx, editor, project, "Verify")
+		if err != nil {
+			return 0, err
+		}
+	}
+	if count != len(times) {
+		return 0, fmt.Errorf("Editor 帧数与录制不一致：%d / %d", count, len(times))
+	}
+	if err := publishEditorData(output, destination); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+func runEditor(ctx context.Context, editor, project, method string) (int, error) {
 	command := procutil.CommandContext(ctx, editor, "-batchmode", "-nographics", "-quit", "-projectPath", project,
-		"-executeMethod", "UnityPerfExport.Run", "-logFile", filepath.Join(project, "editor.log"))
+		"-executeMethod", "UnityPerfExport."+method, "-logFile", filepath.Join(project, "editor.log"))
 	command.Dir = project
 	runErr := command.Run()
 	if ctx.Err() != nil {
 		return 0, fmt.Errorf("等待 Editor 导出超时：%w", ctx.Err())
 	}
-	result, readErr := os.ReadFile(filepath.Join(project, "result.txt"))
+	result, readErr := os.ReadFile(filepath.Join(project, method+".txt"))
 	if readErr != nil {
 		return 0, fmt.Errorf("Editor 未完成导出，请检查版本和许可证（退出状态 %v）", runErr)
 	}
@@ -62,9 +90,6 @@ func ExportWithEditor(ctx context.Context, editor, destination string, chunks []
 	count, err := strconv.Atoi(message)
 	if err != nil || count <= 0 || runErr != nil {
 		return 0, fmt.Errorf("Editor 导出失败：%s", message)
-	}
-	if err := publishEditorData(filepath.Join(project, "capture.data"), destination); err != nil {
-		return 0, err
 	}
 	return count, nil
 }

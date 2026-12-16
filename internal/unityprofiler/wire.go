@@ -42,8 +42,10 @@ var (
 
 // Editor → Player 的消息 ID。
 var (
+	// Unity 2022.3 ProfilerDriver.deepProfiling sends a separate u32 switch.
+	MsgIDDeepProfiling = MessageID{0xfb, 0xc0, 0x55, 0xc0, 0x2d, 0xd4, 0x94, 0xc8, 0xbb, 0x82, 0x83, 0xa0, 0x48, 0x76, 0x26, 0xd2}
 	// MsgIDProfilerSetup 在连接建立后立即发送，body 为 u32 标志。
-	// 连接时 Editor 发送 0；之后再次下发以切换 Deep Profile / Call Stacks。
+	// 连接时 Editor 发送 0，之后再次下发以切换 Call Stacks。
 	MsgIDProfilerSetup = MessageID{0x4c, 0xd8, 0x90, 0xf7, 0xf8, 0xae, 0x64, 0x43, 0x49, 0x8b, 0x0f, 0xb8, 0xb0, 0x55, 0x0d, 0xa5}
 	// MsgIDProfilerAreas 用 u32 位掩码开启/关闭 ProfilerArea；0 表示停止采集。
 	MsgIDProfilerAreas = MessageID{0x22, 0x75, 0x64, 0xd6, 0xe0, 0xe0, 0x74, 0xad, 0x98, 0x28, 0xc6, 0x0f, 0xe4, 0x86, 0x31, 0xc5}
@@ -98,8 +100,12 @@ func ReadMessage(r io.Reader) (Message, error) {
 	var msg Message
 	copy(msg.ID[:], hdr[4:20])
 	n := binary.LittleEndian.Uint32(hdr[20:24])
-	if n > MaxPayloadSize {
-		return Message{}, ErrPayloadTooLarge
+	limit := uint32(MaxPayloadSize)
+	if msg.ID == frameDebugReplyID {
+		limit = 128 << 20
+	}
+	if n > limit {
+		return Message{}, fmt.Errorf("%w: id=%s bytes=%d limit=%d", ErrPayloadTooLarge, msg.ID, n, limit)
 	}
 	if n > 0 {
 		msg.Body = make([]byte, n)

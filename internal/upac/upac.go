@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"unityperf/internal/iosenergy"
 	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
 	"unityperf/internal/screenshots"
@@ -58,6 +59,7 @@ type archiveMetadata struct {
 }
 
 type File struct {
+	Energy    iosenergy.Track
 	Frames    []profileframe.Frame
 	Notes     []string
 	Memory    []MemoryEntry
@@ -111,7 +113,7 @@ func SaveFile(path string, file File) error {
 }
 
 func SaveFileWithProgress(path string, file File, progress func(done, total int)) error {
-	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 {
+	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.Screen.Shots) == 0 {
 		return ErrNoRawData
 	}
 	out, err := os.CreateTemp(filepath.Dir(path), ".upac-*.tmp")
@@ -135,7 +137,7 @@ func Encode(w io.Writer, file File) error {
 }
 
 func encode(w io.Writer, file File, progress func(done, total int)) error {
-	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 {
+	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.Screen.Shots) == 0 {
 		return ErrNoRawData
 	}
 	if len(file.Raw) > maxChunks {
@@ -171,6 +173,10 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	if len(file.Frames) > 0 {
 		version = framesVersion
 		flags |= framesFlag
+	}
+	if len(file.Energy.Samples) > 0 {
+		version = energyVersion
+		flags |= energyFlag
 	}
 	if err := (header{Magic: Magic, Version: version, Flags: flags, ChunkCount: uint32(len(file.Raw)), MetaLen: uint32(len(metadata))}).writeTo(w); err != nil {
 		return err
@@ -215,7 +221,12 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 		}
 	}
 	if len(file.Frames) > 0 {
-		return writeFrames(w, file.Frames, progress)
+		if err := writeFrames(w, file.Frames, progress); err != nil {
+			return err
+		}
+	}
+	if flags&energyFlag != 0 {
+		return writeEnergy(w, file.Energy)
 	}
 	return nil
 }
@@ -239,19 +250,20 @@ func Decode(r io.Reader) (File, error) {
 	if h.Magic != Magic {
 		return File{}, ErrBadMagic
 	}
-	if h.Version != Version && h.Version != memoryVersion && h.Version != framesVersion {
+	if h.Version != Version && h.Version != memoryVersion && h.Version != framesVersion && h.Version != energyVersion {
 		return File{}, fmt.Errorf("%w：%d", ErrUnsupportedVersion, h.Version)
 	}
 	if h.MetaLen > maxMetadataBytes {
 		return File{}, fmt.Errorf("握手信息过大（%d 字节）", h.MetaLen)
 	}
-	if h.Flags & ^(screenFlag|memoryFlag|framesFlag) != 0 ||
+	if h.Flags & ^(screenFlag|memoryFlag|framesFlag|energyFlag) != 0 ||
+		((h.Flags&energyFlag != 0) != (h.Version == energyVersion)) || (h.Flags&framesFlag != 0 && h.ChunkCount != 0) ||
 		(h.Version == Version && h.Flags&(memoryFlag|framesFlag) != 0) ||
 		(h.Version == memoryVersion && (h.Flags&memoryFlag == 0 || h.Flags&framesFlag != 0)) ||
 		(h.Version == framesVersion && (h.Flags&framesFlag == 0 || h.ChunkCount != 0)) {
 		return File{}, errors.New("无效的 UPAC 功能标记")
 	}
-	if h.ChunkCount == 0 && h.Flags&(memoryFlag|framesFlag) == 0 {
+	if h.ChunkCount == 0 && h.Flags&(screenFlag|memoryFlag|framesFlag|energyFlag) == 0 {
 		return File{}, ErrNoRawData
 	}
 	if h.ChunkCount > maxChunks {
@@ -304,6 +316,9 @@ func Decode(r io.Reader) (File, error) {
 		if err := json.Unmarshal(data, &out.Screen); err != nil {
 			return File{}, fmt.Errorf("截图轨道损坏：%w", err)
 		}
+		if len(out.Screen.Shots) == 0 && h.ChunkCount == 0 && h.Flags == screenFlag {
+			return File{}, ErrNoRawData
+		}
 		if len(out.Screen.Shots) > screenshots.MaxShots {
 			return File{}, errors.New("截图数量超过上限")
 		}
@@ -321,6 +336,12 @@ func Decode(r io.Reader) (File, error) {
 	}
 	if h.Flags&framesFlag != 0 {
 		out.Frames, err = readFrames(r)
+		if err != nil {
+			return File{}, err
+		}
+	}
+	if h.Flags&energyFlag != 0 {
+		out.Energy, err = readEnergy(r)
 		if err != nil {
 			return File{}, err
 		}

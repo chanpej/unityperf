@@ -40,26 +40,28 @@ interface Props {
   canPageLeft?: boolean;
   selectionIndex?: number;
   onVisibleRange?: (range: FrameRange | null) => void;
+  /** 实时跟随最新帧：切到新帧时保留鼠标悬停位置，提示框随新帧内容更新。 */
+  live?: boolean;
   canPageRight?: boolean;
   onExtend?: (edge: CpuTimelineFrame, direction: -1 | 1) => void;
   onSelectNeighbor?: (frame: CpuTimelineFrame) => void;
 }
 
-const RULER = 'rgba(148, 163, 184, 0.75)';
+const RULER = '#656b77';
 const GRID = 'rgba(148, 163, 184, 0.16)';
-const SELECT = 'rgba(248, 250, 252, 0.95)';
-const LABEL_BG = '#12151c';
-const PLOT_BG = '#0c0f14';
-const THREAD_BG = 'rgba(26, 31, 41, 0.45)';
+const SELECT = '#1265cd';
+const LABEL_BG = '#f7f8fa';
+const PLOT_BG = '#ffffff';
+const THREAD_BG = '#f4f6f9';
 const EMPTY_CONTEXT: CpuTimelineFrame[] = [];
 const labelStyleKey = 'upa.cpuTimeline.labelStyle';
 type LabelStyle = 'split' | 'unity';
 
 function readLabelStyle(): LabelStyle {
   try {
-    return localStorage.getItem(labelStyleKey) === 'unity' ? 'unity' : 'split';
+    return localStorage.getItem(labelStyleKey) === 'split' ? 'split' : 'unity';
   } catch {
-    return 'split';
+    return 'unity';
   }
 }
 
@@ -83,7 +85,7 @@ function drawUnityLabel(ctx: CanvasRenderingContext2D, bar: TimelineBar, left: n
  * Unity Profiler 2022 CPU Timeline：线程泳道 + 嵌套采样条。
  * 滚轮缩放（锚在指针），中键拖拽平移，单击选中，双击放大到该采样。
  */
-export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_CONTEXT, loadingContext = false, onSelectNeighbor, onExtend, canPageLeft, canPageRight, selectionIndex = -1, onVisibleRange }: Props) {
+export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_CONTEXT, loadingContext = false, onSelectNeighbor, onExtend, canPageLeft, canPageRight, selectionIndex = -1, onVisibleRange, live = false }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const currentFrame = context.find((candidate) => candidate.selected);
@@ -127,6 +129,8 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     });
   }, [visibleThreads, layout.threads]);
   const previousLayout = useRef({ frameIndex: frame.frameIndex, fit });
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const hasSwitchedFrame = useRef(false);
   const pendingNeighbor = useRef<CpuTimelineFrame | null>(null);
   const desiredPan = useRef<TimeWindow | null>(null);
@@ -160,7 +164,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         setWin((cur) => ({ ...cur, startMs: cur.startMs - neighbor.offsetMs }));
       }
       setSelected('');
-      setPointer(null);
+      if (!liveRef.current) setPointer(null);
       desiredPan.current = null;
       requestedEdges.current.clear();
       setPanning(false);
@@ -232,7 +236,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     }
     ctx.fillStyle = LABEL_BG;
     ctx.fillRect(0, 0, THREAD_LABEL_W, RULER_H);
-    ctx.strokeStyle = 'rgba(35, 41, 54, 1)';
+    ctx.strokeStyle = '#dde1e7';
     ctx.beginPath();
     ctx.moveTo(0, RULER_H + 0.5);
     ctx.lineTo(w, RULER_H + 0.5);
@@ -248,7 +252,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         ctx.fillStyle = THREAD_BG;
         ctx.fillRect(THREAD_LABEL_W, top, plotW, h);
       }
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#505968';
       ctx.font = '11px Inter, Segoe UI, system-ui, sans-serif';
       ctx.save();
       ctx.beginPath();
@@ -327,7 +331,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         if (x > THREAD_LABEL_W && w - x >= 55) {
           ctx.fillStyle = PLOT_BG;
           ctx.fillRect(x + 2, 1, 52, RULER_H - 2);
-          ctx.fillStyle = '#cbd5e1';
+          ctx.fillStyle = '#344154';
           ctx.fillText(`#${boundary.frameIndex}`, x + 5, RULER_H / 2);
         }
       }

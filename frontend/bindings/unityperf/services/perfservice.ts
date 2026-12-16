@@ -12,10 +12,22 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as adbforward$0 from "../internal/adbforward/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as analyzer$0 from "../internal/analyzer/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as collector$0 from "../internal/collector/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as iosenergy$0 from "../internal/iosenergy/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as ioslogs$0 from "../internal/ioslogs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as memsnap$0 from "../internal/memsnap/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as protocol$0 from "../internal/protocol/models.js";
@@ -38,8 +50,32 @@ export function Analyze(): $CancellablePromise<analyzer$0.Report> {
     return $Call.ByID(2853945800);
 }
 
+/**
+ * AnalyzeRenderDocEvent keeps 64-bit resource identifiers as strings and
+ * large result sets out of the normal preview response.
+ */
+export function AnalyzeRenderDocEvent(session: string, eventID: number, tool: string, params: string): $CancellablePromise<string> {
+    return $Call.ByID(3017311650, session, eventID, tool, params);
+}
+
+export function AndroidEnergyDevices(): $CancellablePromise<adbforward$0.Device[] | null> {
+    return $Call.ByID(2633351042);
+}
+
 export function AutoconnectAddresses(): $CancellablePromise<string[] | null> {
     return $Call.ByID(2589181433);
+}
+
+export function AvailableExportData(): $CancellablePromise<$models.ExportSelection> {
+    return $Call.ByID(2069486725);
+}
+
+export function BeginRenderDebug(): $CancellablePromise<unityprofiler$0.RenderEvent[] | null> {
+    return $Call.ByID(1404193084);
+}
+
+export function BrowseAndroidLogs(serial: string, source: string, location: string): $CancellablePromise<$models.LogDirectory> {
+    return $Call.ByID(1335788294, serial, source, location);
 }
 
 export function CaptureAndroidMemory(): $CancellablePromise<$models.MemorySample> {
@@ -48,6 +84,10 @@ export function CaptureAndroidMemory(): $CancellablePromise<$models.MemorySample
 
 export function CaptureMiniGameMemory(): $CancellablePromise<$models.MemorySample> {
     return $Call.ByID(894786708);
+}
+
+export function CaptureRenderEvents(): $CancellablePromise<unityprofiler$0.RenderEvent[] | null> {
+    return $Call.ByID(2509348831);
 }
 
 export function CaptureUnityMemory(): $CancellablePromise<$models.MemorySample> {
@@ -60,6 +100,18 @@ export function CheckForUpdate(): $CancellablePromise<string> {
 
 export function Clear(): $CancellablePromise<void> {
     return $Call.ByID(1415434857);
+}
+
+export function ClearIOSLogs(id: number): $CancellablePromise<number> {
+    return $Call.ByID(2403095209, id);
+}
+
+export function CloseRenderDocReplay(session: string): $CancellablePromise<void> {
+    return $Call.ByID(1111981441, session);
+}
+
+export function CloseRenderDocStudio(session: string): $CancellablePromise<void> {
+    return $Call.ByID(77765892, session);
 }
 
 /**
@@ -80,6 +132,29 @@ export function ConnectUSB(serial: string, packageID: string): $CancellablePromi
 
 export function ConnectedPhones(): $CancellablePromise<$models.PhoneInventory> {
     return $Call.ByID(3858909806);
+}
+
+export function CopyAndroidLogFiles(serial: string, remotes: string[] | null): $CancellablePromise<$models.LogCopyResult> {
+    return $Call.ByID(4040434957, serial, remotes);
+}
+
+/**
+ * File bytes are staged only on an explicit copy. Share the log clipboard's
+ * 24-hour cleanup policy and never remove or alter reports on the phone.
+ */
+export function CopyIOSReport(device: string, name: string): $CancellablePromise<$models.LogCopyResult> {
+    return $Call.ByID(111913184, device, name);
+}
+
+/**
+ * Local files are chosen explicitly with the native Windows picker.
+ */
+export function CopyLocalLogFiles(): $CancellablePromise<$models.LogCopyResult> {
+    return $Call.ByID(2983571233);
+}
+
+export function CopyRenderDocFiles(paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(777872724, paths);
 }
 
 /**
@@ -103,11 +178,30 @@ export function EnableWirelessScreenADB(): $CancellablePromise<string> {
     return $Call.ByID(900294988);
 }
 
+export function EndRenderDebug(): $CancellablePromise<void> {
+    return $Call.ByID(3286360284);
+}
+
+/**
+ * A negative history position follows the newest sample. Other positions are milliseconds from the first sample.
+ */
+export function EnergyHistoryWindow(offset: number, count: number, positionMS: number): $CancellablePromise<$models.EnergyView> {
+    return $Call.ByID(2688722588, offset, count, positionMS);
+}
+
+export function EnergyWindow(offset: number, count: number): $CancellablePromise<$models.EnergyView> {
+    return $Call.ByID(3223925476, offset, count);
+}
+
 /**
  * ExportCapture stores the current PD3U stream as a native .upac archive.
  */
 export function ExportCapture(path: string): $CancellablePromise<void> {
     return $Call.ByID(507064848, path);
+}
+
+export function ExportCaptureSelected(path: string, selection: $models.ExportSelection): $CancellablePromise<void> {
+    return $Call.ByID(1272536217, path, selection);
 }
 
 export function ExportUnityData(path: string, editor: string): $CancellablePromise<number> {
@@ -149,6 +243,18 @@ export function GetMemoryCaptureProgress(): $CancellablePromise<$models.MemoryCa
     return $Call.ByID(4200906772);
 }
 
+export function IOSLogsAfter(id: number, after: number): $CancellablePromise<$models.IOSLogBatch> {
+    return $Call.ByID(4076420512, id, after);
+}
+
+export function IOSReports(): $CancellablePromise<ioslogs$0.ReportList> {
+    return $Call.ByID(343670660);
+}
+
+export function IPhoneProcesses(): $CancellablePromise<iosenergy$0.Process[] | null> {
+    return $Call.ByID(1331954682);
+}
+
 /**
  * ImportCapture loads either a native .upac archive or a Unity Editor .data
  * file. .upac is the native lossless PD3U session format.
@@ -157,24 +263,111 @@ export function ImportCapture(path: string): $CancellablePromise<number> {
     return $Call.ByID(4029697733, path);
 }
 
+/**
+ * InspectGPUTarget only queries the selected Android transport. It never starts
+ * or stops an app, enables layers, or changes the Unity connection.
+ */
+export function InspectGPUTarget(serial: string, packageID: string): $CancellablePromise<$models.GPUTarget> {
+    return $Call.ByID(1532667015, serial, packageID);
+}
+
 export function Latest(n: number): $CancellablePromise<protocol$0.FrameData[] | null> {
     return $Call.ByID(1386866399, n);
+}
+
+/**
+ * Read the selected session entry on demand. Library polling never parses heaps.
+ */
+export function MemorySnapshotDetails(id: string): $CancellablePromise<memsnap$0.Details> {
+    return $Call.ByID(4023021063, id);
 }
 
 export function MemorySnapshotLibrary(): $CancellablePromise<$models.MemoryLibrary> {
     return $Call.ByID(2355977010);
 }
 
+/**
+ * OpenExample uses the normal decoder and cannot replace a user's session.
+ */
+export function OpenExample(): $CancellablePromise<number> {
+    return $Call.ByID(2804907722);
+}
+
 export function OpenMemorySnapshot(path: string): $CancellablePromise<$models.MemorySample> {
     return $Call.ByID(884523375, path);
+}
+
+/**
+ * OpenRenderDoc is called only for an explicit launch or open-file action.
+ */
+export function OpenRenderDoc(path: string, capture: string): $CancellablePromise<void> {
+    return $Call.ByID(2302518890, path, capture);
+}
+
+export function OpenRenderDocReplay(tool: string, path: string): $CancellablePromise<$models.RenderDocIndex> {
+    return $Call.ByID(2223996645, tool, path);
+}
+
+export function OpenRenderDocStudio(tool: string, path: string, eventID: number, topRatio: number): $CancellablePromise<$models.RenderDocStudioStatus> {
+    return $Call.ByID(239652472, tool, path, eventID, topRatio);
 }
 
 export function PlayerLogs(after: number): $CancellablePromise<$models.PlayerLog[] | null> {
     return $Call.ByID(993932978, after);
 }
 
+export function PreviewAndroidLog(serial: string, remote: string): $CancellablePromise<string> {
+    return $Call.ByID(1442821223, serial, remote);
+}
+
+export function PreviewIOSReport(device: string, name: string): $CancellablePromise<$models.IOSReportPreview> {
+    return $Call.ByID(2936958355, device, name);
+}
+
 export function ReadADBLogs(serial: string, buffer: string, limit: number): $CancellablePromise<string> {
     return $Call.ByID(2697668814, serial, buffer, limit);
+}
+
+export function ReadRenderDocEvent(session: string, eventID: number, textureID: string): $CancellablePromise<$models.RenderDocEvent> {
+    return $Call.ByID(865888610, session, eventID, textureID);
+}
+
+export function RenderDetail(limit: number): $CancellablePromise<unityprofiler$0.RenderDetail | null> {
+    return $Call.ByID(2879514725, limit);
+}
+
+/**
+ * RenderDocHistory reads only metadata. The capture helper validates the RDC
+ * before renaming the temporary .part file into its final frame-*.rdc name.
+ */
+export function RenderDocHistory(): $CancellablePromise<$models.RenderDocCapture[] | null> {
+    return $Call.ByID(1771415418);
+}
+
+export function RenderDocStatus(): $CancellablePromise<$models.RenderDocState> {
+    return $Call.ByID(96573588);
+}
+
+/**
+ * The child computes width and height from the actual native client area.
+ * A ratio keeps its top edge aligned with WebView2 across monitor DPI changes.
+ */
+export function RenderDocStudioUpdate(session: string, ratio: number, panel: string): $CancellablePromise<$models.RenderDocStudioStatus> {
+    return $Call.ByID(3164471481, session, ratio, panel);
+}
+
+/**
+ * RenderDocTools only checks files and never launches a tool during discovery.
+ */
+export function RenderDocTools(): $CancellablePromise<$models.RenderDocPaths> {
+    return $Call.ByID(1170406869);
+}
+
+/**
+ * ReturnToLive 退出回放，保留已有的 Player 连接或监听，等待新的实时帧。
+ */
+export function ReturnToLive(): $CancellablePromise<void> {
+    return $Call.ByID(2136544757);
 }
 
 /**
@@ -192,9 +385,6 @@ export function ScreenFilmstrip(offset: number, count: number, selected: number)
     return $Call.ByID(309933656, offset, count, selected);
 }
 
-/**
- * SetCallStacks 开关 Call Stacks（GC.Alloc 等采样的托管调用栈）。
- */
 export function SetCallStacks(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3832215381, on);
 }
@@ -213,11 +403,19 @@ export function SetDeepProfiling(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(1865034808, on);
 }
 
+export function SetEnergyCapture(enabled: boolean, target: string): $CancellablePromise<void> {
+    return $Call.ByID(871650210, enabled, target);
+}
+
 /**
  * SetRecording 开关抓取。连接保持不变；暂停时丢弃新到的帧，已采集数据保留。
  */
 export function SetRecording(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(2340028903, on);
+}
+
+export function SetRenderLimit(limit: number): $CancellablePromise<void> {
+    return $Call.ByID(1083837391, limit);
 }
 
 export function SetScreenCapture(enabled: boolean): $CancellablePromise<void> {
@@ -230,6 +428,21 @@ export function ShowMemoryWindow(): $CancellablePromise<void> {
 
 export function StartAutoconnect(port: number): $CancellablePromise<void> {
     return $Call.ByID(2394851283, port);
+}
+
+/**
+ * A stale unmount or late reply must never stop the new tab's log stream.
+ */
+export function StartIOSLogs(): $CancellablePromise<number> {
+    return $Call.ByID(2834872854);
+}
+
+/**
+ * StartRenderDoc never falls back from attach to a restart. Recheck the
+ * explicitly confirmed device and package instead of following focus changes.
+ */
+export function StartRenderDoc(path: string, serial: string, packageID: string, attach: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2833207814, path, serial, packageID, attach);
 }
 
 export function StartWirelessScreenCapture(address: string): $CancellablePromise<void> {
@@ -245,6 +458,18 @@ export function Stats(): $CancellablePromise<collector$0.Stats> {
  */
 export function Status(): $CancellablePromise<$models.Status> {
     return $Call.ByID(848624670);
+}
+
+export function StopIOSLogs(id: number): $CancellablePromise<void> {
+    return $Call.ByID(2735390674, id);
+}
+
+export function StopRenderDoc(): $CancellablePromise<void> {
+    return $Call.ByID(3031176578);
+}
+
+export function TriggerRenderDoc(): $CancellablePromise<void> {
+    return $Call.ByID(3922033158);
 }
 
 /**

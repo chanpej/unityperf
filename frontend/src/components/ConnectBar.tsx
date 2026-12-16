@@ -20,6 +20,7 @@ interface Props {
   onAutoconnect?: () => void;
   autoconnectAddresses?: string[];
   onClear: () => void;
+  onFrameDebugger?: () => void;
   onMemory?: () => void;
   onADBLogs?: () => void;
   onUnityLogs?: () => void;
@@ -37,7 +38,7 @@ export function ConnectBar({
   onAutoconnect,
   autoconnectAddresses,
   onClear,
-  onMemory, onUnityLogs, onADBLogs,
+  onFrameDebugger, onMemory, onUnityLogs, onADBLogs,
 }: Props) {
   const [showPhones, setShowPhones] = useState(false);
   const [connectPhoneIP, setConnectPhoneIP] = useState(() => readSetting('connectPhoneIP') ?? '');
@@ -102,7 +103,7 @@ export function ConnectBar({
             </button>
           ) : (
             <button type="button" className="btn ghost" disabled={busy} onClick={onDisconnect} title="断开连接" aria-label="断开连接">
-              <Unplug size={16} aria-hidden />
+              <Unplug size={16} aria-hidden /> 断开连接
             </button>
           )}
         </>
@@ -129,7 +130,7 @@ export function ConnectBar({
           title="USB 连接（adb forward 到 localabstract:Unity-{包名}）"
           aria-label="USB 连接"
         >
-          <Usb size={16} aria-hidden />
+          <Usb size={16} aria-hidden /> USB 连接
         </button>
       )}
       {onDirect && canUSB && (
@@ -178,6 +179,7 @@ export function ConnectBar({
       <div className="connect-bar-spacer" />
       {onUnityLogs && <button type="button" className="btn" onClick={onUnityLogs}>Unity 日志</button>}
       {onMemory && <button type="button" className="btn" onClick={onMemory}>Memory Profile</button>}
+      {onFrameDebugger && <button type="button" className="btn" onClick={onFrameDebugger}>Frame Debugger</button>}
       {onADBLogs && <button type="button" className="btn" onClick={onADBLogs}>ADB 日志</button>}
       <span className="frame-counter mono" title="累计采集帧数">
         {status.totalFrames.toLocaleString()} 帧

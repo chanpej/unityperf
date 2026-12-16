@@ -9,6 +9,7 @@ interface Props {
   selectedIndex: number;
   total: number;
   deepProfiling?: boolean;
+  deepProfilerSupported?: boolean;
   callStacks?: boolean;
   onClear: () => void;
   onPrev: () => void;
@@ -26,7 +27,7 @@ interface Props {
 /** Unity Profiler 2022 风格顶栏：Record / Pause / Deep Profile / Call Stacks / Clear / Load / Save / 帧导航。 */
 export function ProfilerToolbar({
   recording, connected, frame, selectedIndex, total,
-  deepProfiling = false, callStacks = false,
+  deepProfiling = false, deepProfilerSupported = true, callStacks = false,
   onClear, onPrev, onNext, onSeek, onCurrent, onToggleRecord, onPause, onImport,
   onDeepProfiling, onCallStacks,
 }: Props) {
@@ -61,18 +62,15 @@ export function ProfilerToolbar({
         {paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
       </button>
       <label
-        className={`profiler-check ${connected ? '' : 'is-disabled'}`}
-        title={connected
-          ? '采集全部脚本方法调用。注意：该开关对应的报文尚未逆向出来，目前只记录状态、不会下发到设备'
-          : '连接 Player 后可开启 Deep Profile'}
+        className={`profiler-check ${connected && deepProfilerSupported ? '' : 'is-disabled'}`}
+        title={!connected ? '连接 Player 后可开启 Deep Profile' : deepProfilerSupported
+          ? '采集脚本方法调用，可能明显增加帧耗时'
+          : '当前 Player 未声明支持，请重新构建并启用 Deep Profiling Support'}
       >
-        <input
-          type="checkbox"
-          aria-label="Deep Profile"
-          checked={deepProfiling}
-          disabled={!connected}
-          onChange={(e) => onDeepProfiling?.(e.target.checked)}
-        />
+        <input type="checkbox" aria-label="Deep Profile"
+          checked={connected && deepProfilerSupported && deepProfiling}
+          disabled={!connected || !deepProfilerSupported}
+          onChange={e => onDeepProfiling?.(e.target.checked)} />
         Deep Profile
       </label>
       <label

@@ -4,8 +4,10 @@ package analyzer
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
+	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
 )
 
@@ -42,13 +44,26 @@ const (
 	highDrawCalls      = 500  // DrawCall 警戒线
 	criticalDrawCalls  = 1000 // DrawCall 严重线
 	lowFPSThreshold    = 30   // 平均 FPS 低于该值告警
-	memGrowthMBPerMin  = 30   // 每分钟内存增长超过该值视为疑似泄漏
+	memGrowthMBPerMin  = 30   // 至少观察一分钟后才报告每分钟增量
 	maxReportedSpikes  = 20   // 最多报告的卡顿帧数量
 	minFramesToAnalyze = 30   // 少于该帧数不做趋势分析
 )
 
 // Analyze 对帧序列执行全部规则并生成报告。
 func Analyze(frames []protocol.FrameData) Report {
+	return analyze(frames, detectMemoryGrowth(frames))
+}
+
+// AnalyzeFrames 保留真实的 Player 时钟和连接边界，供录制及回放共用。
+func AnalyzeFrames(frames []profileframe.Frame) Report {
+	summaries := make([]protocol.FrameData, len(frames))
+	for i := range frames {
+		summaries[i] = frames[i].Summary
+	}
+	return analyze(summaries, memoryGrowth(summaries, frames))
+}
+
+func analyze(frames []protocol.FrameData, memory []Issue) Report {
 	r := Report{FrameCount: len(frames), Issues: []Issue{}}
 	if len(frames) == 0 {
 		r.Summary = "没有可分析的帧数据。"
@@ -58,7 +73,7 @@ func Analyze(frames []protocol.FrameData) Report {
 	r.Issues = append(r.Issues, detectGCSpikes(frames)...)
 	r.Issues = append(r.Issues, detectLowFPS(frames)...)
 	r.Issues = append(r.Issues, detectHighDrawCalls(frames)...)
-	r.Issues = append(r.Issues, detectMemoryGrowth(frames)...)
+	r.Issues = append(r.Issues, memory...)
 	r.Summary = summarize(&r)
 	return r
 }
@@ -160,27 +175,92 @@ func detectHighDrawCalls(frames []protocol.FrameData) []Issue {
 	}}
 }
 
-// detectMemoryGrowth 用首尾采样估算内存增长速率，识别疑似泄漏。
 func detectMemoryGrowth(frames []protocol.FrameData) []Issue {
-	if len(frames) < minFramesToAnalyze {
+	return memoryGrowth(frames, nil)
+}
+
+// PD3U 的 TimestampMs 是接收或解码时间，回放时数秒的帧可以在几毫秒内解码。
+// 优先使用 Player 帧起点。旧版摘要由逐帧 FPS 还原间隔，不能用 CPU 耗时替代。
+func memoryGrowth(frames []protocol.FrameData, timing []profileframe.Frame) []Issue {
+	var best Issue
+	var largest float64
+	for start := 0; start < len(frames); {
+		end := start + 1
+		for end < len(frames) {
+			prev, cur := frames[end-1].FrameIndex, frames[end].FrameIndex
+			if (prev != 0 || cur != 0) && cur != prev+1 {
+				break // 暂停、丢帧或新录制
+			}
+			if timing != nil {
+				a, b := &timing[end-1], &timing[end]
+				if a.ClockEpoch != b.ClockEpoch || (a.PlayerEndNS > a.PlayerStartNS && b.PlayerStartNS <= a.PlayerStartNS) {
+					break
+				}
+			}
+			end++
+		}
+		// 某些数据流间歇上报内存。仅统计有效样本，缺失的计数器不能当成 0 MB。
+		first, last, samples := end, start, 0
+		for i := start; i < end; i++ {
+			if hasMemory(&frames[i]) {
+				if samples == 0 {
+					first = i
+				}
+				last = i
+				samples++
+			}
+		}
+		start = end
+		if samples < minFramesToAnalyze {
+			continue
+		}
+		from, to := float64(frames[first].UsedMemMB), float64(frames[last].UsedMemMB)
+		growth := to - from
+		// 短窗口也需超过整分钟阈值的绝对增量，忽略场景中常见的轻微波动。
+		if growth <= memGrowthMBPerMin {
+			continue
+		}
+		seconds := sampleSeconds(frames, timing, first, last)
+		if seconds < 1 || growth*60 <= memGrowthMBPerMin*seconds {
+			continue
+		}
+		issue := Issue{Rule: "memory_growth", Severity: SeverityInfo, Title: "内存净增长",
+			Detail: fmt.Sprintf("%.1f 秒内已用内存增加 %.1f MB（%.1f MB → %.1f MB）", seconds, growth, from, to)}
+		if seconds >= 60 {
+			issue.Severity = SeverityWarning
+			issue.Detail += fmt.Sprintf("，平均增长 %.1f MB/分钟，建议检查缓存及资源释放", growth*60/seconds)
+		}
+		// 分段独立计算，只报告最显著的一段，优先保留长窗口警告。
+		if best.Rule == "" || (best.Severity == SeverityInfo && issue.Severity == SeverityWarning) ||
+			(best.Severity == issue.Severity && growth > largest) {
+			best, largest = issue, growth
+		}
+	}
+	if best.Rule == "" {
 		return nil
 	}
-	first, last := frames[0], frames[len(frames)-1]
-	durMs := last.TimestampMs - first.TimestampMs
-	if durMs <= 0 {
-		return nil
+	return []Issue{best}
+}
+
+func sampleSeconds(frames []protocol.FrameData, timing []profileframe.Frame, first, last int) float64 {
+	if timing != nil && timing[first].PlayerEndNS > timing[first].PlayerStartNS &&
+		timing[last].PlayerEndNS > timing[last].PlayerStartNS {
+		return float64(timing[last].PlayerStartNS-timing[first].PlayerStartNS) / 1e9
 	}
-	growthMB := float64(last.UsedMemMB - first.UsedMemMB)
-	perMin := growthMB / (float64(durMs) / 60000.0)
-	if perMin <= memGrowthMBPerMin {
-		return nil
+	var seconds float64
+	for i := first; i < last; i++ {
+		fps := float64(frames[i].FPS)
+		if fps <= 0 || math.IsNaN(fps) || math.IsInf(fps, 0) {
+			return 0
+		}
+		seconds += 1 / fps
 	}
-	return []Issue{{
-		Rule:     "memory_growth",
-		Severity: SeverityWarning,
-		Title:    "内存持续增长",
-		Detail:   fmt.Sprintf("内存以约 %.1fMB/分钟 增长（%.0fMB → %.0fMB），疑似泄漏或缓存未释放", perMin, first.UsedMemMB, last.UsedMemMB),
-	}}
+	return math.Round(seconds*1e9) / 1e9
+}
+
+func hasMemory(f *protocol.FrameData) bool {
+	return (f.MemoryCounterMask == 0 || f.MemoryCounterMask&protocol.MemoryCounterTotalUsed != 0) &&
+		f.UsedMemMB > 0 && !math.IsInf(float64(f.UsedMemMB), 0)
 }
 
 func summarize(r *Report) string {

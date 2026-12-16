@@ -141,12 +141,16 @@ func (r *reader) fixed(id, width uint32) ([]byte, error) {
 	return r.block(le.Uint32(h[2:]), 0, count*uint64(width))
 }
 func (r *reader) names() ([]string, error) {
-	h, p, e := r.header(5)
+	return r.strings(5)
+}
+
+func (r *reader) strings(id uint32) ([]string, error) {
+	h, p, e := r.header(id)
 	if e != nil {
 		return nil, e
 	}
 	n := le.Uint32(h[6:])
-	if le.Uint16(h) != 3 || n > 65536 {
+	if le.Uint16(h) != 3 || n > 2_000_000 {
 		return nil, invalid
 	}
 	offsets, e := r.read(p+10, (uint64(n)+1)*8)
@@ -188,6 +192,9 @@ func NativeTypes(path string) ([]Row, error) {
 	r := reader{file: f, size: uint64(st.Size())}
 	if e = r.directory(); e != nil {
 		return nil, e
+	}
+	if !r.has(5) && !r.has(7) && !r.has(13) {
+		return []Row{}, nil
 	}
 	names, e := r.names()
 	if e != nil {

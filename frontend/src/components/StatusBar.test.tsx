@@ -24,6 +24,11 @@ const live: Status = {
 };
 
 describe('StatusBar', () => {
+  it('在 RenderDoc 页面明确区分 Unity Profiler 连接状态', () => {
+    render(<StatusBar status={disconnected} showProfilerLabel />);
+    expect(screen.getByText('Unity Profiler · 未连接')).toBeInTheDocument();
+  });
+
   it('未连接时显示空闲', () => {
     render(<StatusBar status={disconnected} />);
     expect(screen.getByTestId('statusbar')).toBeInTheDocument();

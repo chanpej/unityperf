@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"unityperf/internal/capture"
 	"unityperf/internal/collector"
 	"unityperf/internal/device"
+	"unityperf/internal/iosenergy"
 	"unityperf/internal/profileframe"
 	"unityperf/internal/profilerproxy"
 	"unityperf/internal/protocol"
@@ -97,34 +99,39 @@ type Status struct {
 
 // PerfService 是性能采集与分析的门面，供前端调用。
 type PerfService struct {
-	connectPhoneIP      string
-	connectionMu        sync.Mutex
-	mu                  sync.Mutex
-	client              *device.Client
-	session             *collector.Session
-	transport           string
-	tunnel              *adbforward.Tunnel
-	adbRun              adbforward.Runner
-	emit                func(name string, data any)
-	logger              *log.Logger
-	logFile             *os.File
-	recording           bool
-	captureRaw          bool
-	liveDefinitions     [][]byte
-	liveDefinitionBytes int
-	sourceFile          string
-	loadedHS            protocol.Handshake
-	capturePhone        *upac.PhoneInfo
-	captureGeneration   uint64
-	memoryEntries       []upac.MemoryEntry
-	archiveNotes        []string
-	historyInstance     string
-	memoryWindowMu      sync.Mutex
-	memoryCaptureMu     sync.Mutex
-	memoryProgress      MemoryCaptureProgress
-	deep                bool
-	callStacks          bool
-	lastErr             string
+	iosLogs           iosLogSession
+	renderDoc         renderDocSession
+	replay            renderDocReplay
+	studio            renderDocStudio
+	energy            energyState
+	connectPhoneIP    string
+	connectionMu      sync.Mutex
+	mu                sync.Mutex
+	client            *device.Client
+	session           *collector.Session
+	transport         string
+	tunnel            *adbforward.Tunnel
+	adbRun            adbforward.Runner
+	emit              func(name string, data any)
+	logger            *log.Logger
+	logFile           *os.File
+	recording         bool
+	captureRaw        bool
+	rawGap            bool // A paused or cut stream cannot be concatenated at arbitrary byte offsets.
+	sourceFile        string
+	loadedHS          protocol.Handshake
+	capturePhone      *upac.PhoneInfo
+	captureGeneration uint64
+	memoryEntries     []upac.MemoryEntry
+	archiveNotes      []string
+	historyInstance   string
+	logTransferMu     sync.Mutex
+	memoryWindowMu    sync.Mutex
+	memoryCaptureMu   sync.Mutex
+	memoryProgress    MemoryCaptureProgress
+	deep              bool
+	callStacks        bool
+	lastErr           string
 
 	// wantLive 表示用户点了连接且尚未点断开。对端 EOF 后仍为 true，会自动重连。
 	wantLive        bool
@@ -182,7 +189,12 @@ func (p *PerfService) ServiceStartup(ctx context.Context, options application.Se
 }
 
 func (p *PerfService) ServiceShutdown() error {
+	p.iosLogs.stop(0)
+	p.studio.close("")
+	p.replay.close("")
+	p.shutdownRenderDoc()
 	p.Disconnect()
+	p.waitEnergyShutdown()
 	close(p.stopUI)
 	p.mu.Lock()
 	f := p.logFile
@@ -246,6 +258,9 @@ func (p *PerfService) Connect(host string, port int) (protocol.Handshake, error)
 	}
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
+	if err := p.renderDoc.checkUnityConnect(); err != nil {
+		return protocol.Handshake{}, err
+	}
 	p.mu.Lock()
 	if p.connectedLocked() || (p.wantLive && p.incoming == nil) {
 		p.mu.Unlock()
@@ -276,6 +291,9 @@ func (p *PerfService) Connect(host string, port int) (protocol.Handshake, error)
 func (p *PerfService) ConnectUSB(serial, packageID string) (protocol.Handshake, error) {
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
+	if err := p.renderDoc.checkUnityConnect(); err != nil {
+		return protocol.Handshake{}, err
+	}
 	packageID = adbforward.NormalizePackageID(packageID)
 	if err := adbforward.ValidatePackageID(packageID); err != nil {
 		return protocol.Handshake{}, err
@@ -390,6 +408,7 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 		return protocol.Handshake{}, errors.New("已有连接，请先断开")
 	}
 	if fresh {
+		p.resetEnergyLocked()
 		p.session.ClearAll()
 		p.captureGeneration++
 		p.archiveNotes = nil
@@ -400,8 +419,12 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 		p.loadedHS = protocol.Handshake{}
 	}
 	p.transport = transport
-	p.recording = true
-	p.captureRaw = true
+	if fresh {
+		p.recording = true
+		p.captureRaw = true
+		p.rawGap = false
+	}
+	p.startEnergyLocked()
 	p.lastErr = ""
 	p.mu.Unlock()
 
@@ -441,6 +464,10 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 	}
 	p.liveHS = hs
 	p.loadedHS = hs
+	if !hs.DeepProfilerSupported {
+		p.deep = false
+		deep = false
+	}
 	p.mu.Unlock()
 	if deep || stacks {
 		if err := p.client.SetProfilerOptions(deep, stacks); err != nil {
@@ -469,6 +496,9 @@ func (p *PerfService) Disconnect() {
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
 	p.mu.Lock()
+	p.stopEnergyLocked()
+	p.energy.enabled = false
+	p.energy.status = ""
 	p.stopScreenLocked()
 	incoming := p.incoming
 	p.incoming = nil
@@ -542,7 +572,7 @@ func (p *PerfService) Status() Status {
 		ManagedCallstacksSupported: hs.ManagedCallstacksSupported,
 		LastError:                  lastErr,
 		Reconnecting:               reconnecting,
-		HasRaw:                     p.session.RawLen() > 0,
+		HasRaw:                     p.session.Len() > 0 && p.session.RawLen() > 0,
 	}
 }
 
@@ -571,20 +601,39 @@ func (p *PerfService) Stats() collector.Stats {
 }
 
 func (p *PerfService) Clear() {
-	connected := p.client.Connected()
 	p.mu.Lock()
-	if connected && len(p.liveDefinitions) > 0 {
-		p.session.Clear()
-		p.session.SetRaw(p.liveDefinitions)
-	} else if connected && p.captureRaw {
-		p.session.ClearRecordedData()
-	} else {
-		p.session.ClearAll()
-		p.captureGeneration++
-		p.archiveNotes = nil
-		p.memoryEntries = nil
+	p.clearLocked()
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+// ReturnToLive 退出回放，保留已有的 Player 连接或监听，等待新的实时帧。
+func (p *PerfService) ReturnToLive() {
+	p.mu.Lock()
+	// 重复点击或延迟到达的请求不能清除已经开始的实时录制。
+	if p.sourceFile == "" {
+		p.mu.Unlock()
+		return
+	}
+	p.recording = true
+	p.clearLocked()
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *PerfService) clearLocked() {
+	connected := p.client.Connected()
+	p.session.ClearAll()
+	p.captureGeneration++
+	p.archiveNotes = nil
+	p.memoryEntries = nil
+	if !connected || p.sourceFile != "" {
 		p.capturePhone = nil
 	}
+	// A live decoder can finish a split record after Clear. A new decoder
+	// cannot replay that suffix. Keep normalized frames until a fresh header.
+	p.rawGap = connected
+	p.resetEnergyLocked()
 	p.resetScreenLocked(false)
 	if connected || p.screen.epoch > 0 {
 		p.screen.epoch = 1
@@ -594,14 +643,29 @@ func (p *PerfService) Clear() {
 	// A listening Player can be temporarily offline. Its next connection still
 	// belongs to a live capture and must retain raw data for export.
 	p.captureRaw = connected || p.wantLive
-	p.mu.Unlock()
-	p.notifyUI()
+	p.startEnergyLocked()
 }
 
 // SetRecording 开关抓取。连接保持不变；暂停时丢弃新到的帧，已采集数据保留。
 func (p *PerfService) SetRecording(on bool) {
 	p.mu.Lock()
+	if on && p.sourceFile != "" {
+		// Never append a live Player to a loaded archive.
+		if !p.client.Connected() {
+			p.mu.Unlock()
+			return
+		}
+		p.clearLocked()
+	}
 	p.recording = on
+	if on {
+		p.startEnergyLocked()
+	} else {
+		p.stopEnergyLocked()
+		if p.energy.enabled {
+			p.energy.status = "已暂停"
+		}
+	}
 	p.mu.Unlock()
 	p.logf("采集开关: recording=%v", on)
 	p.notifyUI()
@@ -609,32 +673,29 @@ func (p *PerfService) SetRecording(on bool) {
 
 // SetDeepProfiling 开关 Deep Profile。连接后立即下发给 Player，影响后续帧。
 func (p *PerfService) SetDeepProfiling(on bool) error {
-	p.mu.Lock()
-	p.deep = on
-	stacks := p.callStacks
-	p.mu.Unlock()
-	p.logf("Deep Profile: %v", on)
-	if p.client.Connected() {
-		if err := p.client.SetProfilerOptions(on, stacks); err != nil {
-			return err
-		}
-	}
-	p.notifyUI()
-	return nil
+	return p.changeProfilerOption(true, on)
 }
 
-// SetCallStacks 开关 Call Stacks（GC.Alloc 等采样的托管调用栈）。
 func (p *PerfService) SetCallStacks(on bool) error {
+	return p.changeProfilerOption(false, on)
+}
+
+func (p *PerfService) changeProfilerOption(isDeep, on bool) error {
 	p.mu.Lock()
-	p.callStacks = on
-	deep := p.deep
-	p.mu.Unlock()
-	p.logf("Call Stacks: %v", on)
+	deep, stacks := p.deep, p.callStacks
+	if isDeep {
+		deep = on
+	} else {
+		stacks = on
+	}
 	if p.client.Connected() {
-		if err := p.client.SetProfilerOptions(deep, on); err != nil {
+		if err := p.client.SetProfilerOptions(deep, stacks); err != nil {
+			p.mu.Unlock()
 			return err
 		}
 	}
+	p.deep, p.callStacks = deep, stacks
+	p.mu.Unlock()
 	p.notifyUI()
 	return nil
 }
@@ -738,6 +799,36 @@ func (p *PerfService) RevealExport(path string) error {
 
 // ExportCapture stores the current PD3U stream as a native .upac archive.
 func (p *PerfService) ExportCapture(path string) error {
+	return p.ExportCaptureSelected(path, ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true})
+}
+
+type ExportSelection struct {
+	Frames    bool `json:"frames"`
+	Screens   bool `json:"screens"`
+	Snapshots bool `json:"snapshots"`
+	PSS       bool `json:"pss"`
+	Energy    bool `json:"energy"`
+}
+
+func (p *PerfService) AvailableExportData() ExportSelection {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	available := ExportSelection{Frames: p.session.Len() > 0, Screens: len(p.screen.track.Shots) > 0, Energy: len(p.energy.track.Samples) > 0}
+	for _, entry := range p.memoryEntries {
+		if len(entry.Thumbnail) != 0 {
+			available.Screens = true
+		}
+		switch entry.Source {
+		case "snap":
+			available.Snapshots = true
+		case "pss":
+			available.PSS = true
+		}
+	}
+	return available
+}
+
+func (p *PerfService) ExportCaptureSelected(path string, selection ExportSelection) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return errors.New("导出路径为空")
@@ -747,9 +838,10 @@ func (p *PerfService) ExportCapture(path string) error {
 	}
 	hs, _ := p.client.Handshake()
 	p.mu.Lock()
-	raw := p.session.Raw()
+	var raw [][]byte
 	var frames []profileframe.Frame
-	if len(raw) == 0 {
+	if selection.Frames {
+		raw = p.session.Raw()
 		frames = p.session.RangeFrames(0, p.session.Len())
 	}
 	notes := append([]string(nil), p.archiveNotes...)
@@ -760,19 +852,51 @@ func (p *PerfService) ExportCapture(path string) error {
 		hs = p.loadedHS
 	}
 	phone := p.capturePhone
-	memory := append([]upac.MemoryEntry(nil), p.memoryEntries...)
-	screen := p.screenTrackLocked()
+	var memory []upac.MemoryEntry
+	for _, entry := range p.memoryEntries {
+		if (entry.Source == "pss" && selection.PSS) || (entry.Source == "snap" && selection.Snapshots) {
+			if !selection.Screens {
+				entry.Thumbnail = nil
+			}
+			memory = append(memory, entry)
+		}
+	}
+	var screen screenshots.Track
+	if selection.Screens {
+		screen = p.screenTrackLocked()
+	}
+	var energy iosenergy.Track
+	if selection.Energy {
+		energy = p.energy.track
+		energy.Samples = append([]iosenergy.Sample(nil), energy.Samples...)
+		energy.Offsets = maps.Clone(energy.Offsets)
+	}
 	emit := p.emit
 	p.mu.Unlock()
-	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 {
-		return errors.New("没有可导出的性能或内存采集记录")
+	// Validate the same frozen snapshot that will be written. A chunk may
+	// arrive just before its decoded frame, or the raw buffer may be full.
+	if len(raw) > 0 {
+		if onlyStreamMetadata(raw) {
+			raw = nil
+		} else if err := unityprofiler.CheckFrameWindow(raw, frames); err != nil {
+			if len(frames) == 0 {
+				return err
+			}
+			notes = append(notes, "原始流与已记录帧不一致，已保存可见帧、调用树及时间线。")
+			raw = nil
+		} else {
+			frames = nil
+		}
+	}
+	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 && len(energy.Samples) == 0 && len(screen.Shots) == 0 {
+		return errors.New("所选类型没有可导出的数据")
 	}
 	lastUpdate := time.Time{}
 	lastPercent := 0
 	if len(frames) > 0 && len(notes) == 0 {
 		notes = []string{"保存了已解析的帧数据；原始 PD3U 数据流不可用。"}
 	}
-	archive := upac.File{Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Screen: screen}
+	archive := upac.File{Energy: energy, Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Screen: screen}
 	if err := upac.SaveFileWithProgress(path, archive, func(done, total int) {
 		percent := int(int64(done) * 99 / int64(total))
 		if emit != nil && percent > lastPercent && (done == total || time.Since(lastUpdate) >= importProgressMinInterval) {
@@ -828,8 +952,7 @@ func (p *PerfService) importUnityData(path string) (int, error) {
 		return 0, errors.New("Profiler .data 没有可解析的帧")
 	}
 	p.emitImportProgress(fileName, "parse", 1, 1, true, &last)
-	p.session.ReplaceFrames(file.Frames)
-	return p.finishImport(path, file.Handshake, screenshots.Track{}, nil, nil)
+	return p.finishImport(path, upac.File{Frames: file.Frames, Handshake: file.Handshake})
 }
 
 func (p *PerfService) importUPAC(path string) (int, error) {
@@ -840,16 +963,15 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}
-	if len(file.Frames) > 0 {
-		p.session.ReplaceFrames(file.Frames)
-		n, err := p.finishImport(path, file.Handshake, file.Screen, file.Phone, file.Memory)
-		p.mu.Lock()
-		p.archiveNotes = append([]string(nil), file.Notes...)
-		p.mu.Unlock()
+	if len(file.Raw) > 0 && onlyStreamMetadata(file.Raw) && (len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0) {
+		file.Raw = nil
+	}
+	if len(file.Raw) == 0 {
+		n, err := p.finishImport(path, file)
 		p.emitImportProgress(fileName, "parse", n, n, true, &last)
 		return n, err
 	}
-	return p.importRawPD3U(path, fileName, file.Raw, file.Handshake, file.Screen, file.Phone, file.Memory, &last)
+	return p.importRawPD3U(path, fileName, file, &last)
 }
 
 // importUPPC loads a transparent Editor↔Player proxy capture. It is a lossless
@@ -862,15 +984,11 @@ func (p *PerfService) importUPPC(path string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPPC 原始抓包：%w", err)
 	}
-	return p.importRawPD3U(path, fileName, captureFile.Bodies, handshakeFromPD3U(captureFile.Bodies), screenshots.Track{}, nil, nil, &last)
+	return p.importRawPD3U(path, fileName, upac.File{Raw: captureFile.Bodies, Handshake: handshakeFromPD3U(captureFile.Bodies)}, &last)
 }
 
-func (p *PerfService) importRawPD3U(path, fileName string, raw [][]byte, handshake protocol.Handshake, screen screenshots.Track, phone *upac.PhoneInfo, memory []upac.MemoryEntry, last *time.Time) (int, error) {
-	if len(raw) == 0 && len(memory) > 0 {
-		p.session.ReplaceFrames(nil)
-		p.session.SetRaw(nil)
-		return p.finishImport(path, handshake, screen, phone, memory)
-	}
+func (p *PerfService) importRawPD3U(path, fileName string, file upac.File, last *time.Time) (int, error) {
+	raw := file.Raw
 	frames, err := unityprofiler.ReplayFramesWithProgress(raw, func(done, total int) {
 		p.emitImportProgress(fileName, "parse", done, total, false, last)
 	})
@@ -881,9 +999,8 @@ func (p *PerfService) importRawPD3U(path, fileName string, raw [][]byte, handsha
 		return 0, fmt.Errorf("%s 存档没有可解析的帧", strings.TrimPrefix(strings.ToUpper(filepath.Ext(path)), "."))
 	}
 	p.emitImportProgress(fileName, "parse", len(raw), len(raw), true, last)
-	p.session.ReplaceFrames(frames)
-	p.session.SetRaw(raw)
-	return p.finishImport(path, handshake, screen, phone, memory)
+	file.Frames = frames
+	return p.finishImport(path, file)
 }
 
 func handshakeFromPD3U(raw [][]byte) protocol.Handshake {
@@ -899,63 +1016,142 @@ func handshakeFromPD3U(raw [][]byte) protocol.Handshake {
 	return protocol.Handshake{}
 }
 
-func (p *PerfService) finishImport(path string, handshake protocol.Handshake, screen screenshots.Track, phone *upac.PhoneInfo, memory []upac.MemoryEntry) (int, error) {
-	connected := p.client.Connected()
+const exampleName = "示例录制 · 场景加载.upac"
+
+// OpenExample uses the normal decoder and cannot replace a user's session.
+func (p *PerfService) OpenExample() (int, error) {
+	raw := unityprofiler.ExampleRecording()
+	frames, err := unityprofiler.ReplayFrames(raw)
+	if err != nil {
+		return 0, err
+	}
+	hs := handshakeFromPD3U(raw)
+	hs.DeviceName = "示例录制"
+	sample := upac.File{Handshake: hs, Frames: frames, Raw: raw, Notes: []string{"UnityPerf 内置示例，数据由模拟 Player 生成。"}}
+	return p.installCapture(exampleName, sample, true)
+}
+
+func (p *PerfService) finishImport(path string, file upac.File) (int, error) {
+	return p.installCapture(path, file, false)
+}
+
+func (p *PerfService) installCapture(path string, file upac.File, example bool) (int, error) {
+	// Publish every track together. A live callback must never append a frame
+	// between replacing the replay data and turning off recording.
 	p.mu.Lock()
+	if example && (p.client.Connected() || (p.wantLive && p.incoming == nil) || p.sourceFile != "" || p.session.Len() != 0 || p.session.RawLen() != 0 || len(p.memoryEntries) != 0 || len(p.screen.track.Shots) != 0 || len(p.energy.track.Samples) != 0 || p.energy.enabled) {
+		p.mu.Unlock()
+		return 0, errors.New("请先保存并清空当前会话，再打开示例")
+	}
+	p.session.ReplaceFrames(file.Frames)
+	if len(file.Raw) > 0 {
+		p.session.SetRaw(file.Raw)
+	}
 	p.resetScreenLocked(true)
-	p.screen.track = screen
+	p.resetEnergyLocked()
+	p.energy.enabled = false
+	p.energy.track = file.Energy
+	p.screen.track = file.Screen
 	p.sourceFile = path
-	p.loadedHS = handshake
+	p.loadedHS = file.Handshake
 	p.captureGeneration++
-	p.archiveNotes = nil
-	p.memoryEntries = nil
-	p.memoryEntries = memory
-	p.capturePhone = phone
+	p.archiveNotes = file.Notes
+	p.memoryEntries = file.Memory
+	p.capturePhone = file.Phone
 	p.captureRaw = false
-	if connected {
+	p.rawGap = false
+	if p.client.Connected() || p.wantLive {
 		p.recording = false
 	}
+	n := p.session.Len()
 	p.mu.Unlock()
-	p.logf("已加载 %d 帧 <- %s", p.session.Len(), path)
+	p.logf("已加载 %d 帧 <- %s", n, path)
 	p.notifyUI()
-	return p.session.Len(), nil
+	return n, nil
 }
 
 func (p *PerfService) Analyze() analyzer.Report {
-	return analyzer.Analyze(p.session.Range(0, p.session.Len()))
+	return analyzer.AnalyzeFrames(p.session.RangeFrames(0, p.session.Len()))
 }
 
 func (p *PerfService) onFrame(frame profileframe.Frame) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.recording {
+	if !p.recording || p.sourceFile != "" {
+		if p.captureRaw {
+			p.rawGap = true
+		}
 		return
+	}
+	if p.rawGap && p.captureRaw {
+		// The first frame after a cut may be delivered by a pending callback.
+		p.useDecodedFramesLocked()
 	}
 	if frame.PlayerEndNS > frame.PlayerStartNS {
 		frame.ClockEpoch = p.screen.epoch
-		p.screen.track.Observe(frame.ClockEpoch, time.Now().UnixNano(), frame.PlayerEndNS)
+		now := energyNowNS()
+		p.screen.track.Observe(frame.ClockEpoch, now, frame.PlayerEndNS)
+		if frame.ClockEpoch > 0 {
+			if p.energy.track.Offsets == nil {
+				p.energy.track.Offsets = make(map[int]int64)
+			}
+			off := now - frame.PlayerEndNS
+			if old, ok := p.energy.track.Offsets[frame.ClockEpoch]; !ok || off < old {
+				p.energy.track.Offsets[frame.ClockEpoch] = off
+			}
+		}
 	}
 	p.session.AppendFrame(frame)
 	p.notifyUI()
 }
 
+func onlyStreamMetadata(raw [][]byte) bool {
+	for _, body := range raw {
+		if unityprofiler.IsStreamHeader(body) {
+			continue
+		}
+		chunk, err := unityprofiler.ParseChunk(body)
+		if err != nil || !chunk.IsMetadata() {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *PerfService) useDecodedFramesLocked() {
+	p.session.SetRaw(nil)
+	p.captureRaw = false
+	p.rawGap = false
+	p.archiveNotes = []string{"清空或暂停后继续录制，已保存可见帧、调用树及时间线。"}
+}
+
 func (p *PerfService) onRaw(body []byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if unityprofiler.IsStreamHeader(body) {
+	if p.sourceFile != "" {
+		return
+	}
+	header := unityprofiler.IsStreamHeader(body)
+	if header {
 		p.screen.epoch++
-		p.liveDefinitions = [][]byte{body}
-		p.liveDefinitionBytes = len(body)
-	} else if len(p.liveDefinitions) > 0 {
-		// Keep the active Player dictionary independently of imported recordings and UI clears.
-		if chunk, err := unityprofiler.ParseChunk(body); err == nil && chunk.IsMetadata() && p.liveDefinitionBytes+len(body) <= 1<<30 {
-			p.liveDefinitions = append(p.liveDefinitions, body)
-			p.liveDefinitionBytes += len(body)
+	}
+	if !p.captureRaw {
+		return
+	}
+	if !p.recording {
+		p.rawGap = true
+		return
+	}
+	if p.rawGap {
+		if !header || p.session.Len() != 0 {
+			p.useDecodedFramesLocked()
+			return
 		}
+		p.session.SetRaw(nil)
+		p.screen.epoch = 1
+		p.rawGap = false
 	}
-	if p.captureRaw {
-		p.session.AppendRaw(body)
-	}
+	p.session.AppendRaw(body)
 }
 
 func (p *PerfService) onClosed(err error) {
@@ -1166,4 +1362,22 @@ func (p *PerfService) uiLoop() {
 			p.logf("采集中: 帧=%d 保留=%d 解码=%+v", ev.TotalFrames, ev.Retained, p.client.DecodeStats())
 		}
 	}
+}
+
+func (p *PerfService) CaptureRenderEvents() ([]unityprofiler.RenderEvent, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return p.client.CaptureRenderEvents(ctx)
+}
+
+func (p *PerfService) BeginRenderDebug() ([]unityprofiler.RenderEvent, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return p.client.BeginRenderDebug(ctx)
+}
+func (p *PerfService) SetRenderLimit(limit int) error { return p.client.SetRenderLimit(limit) }
+func (p *PerfService) EndRenderDebug() error          { return p.client.EndRenderDebug() }
+
+func (p *PerfService) RenderDetail(limit int) (*unityprofiler.RenderDetail, error) {
+	return p.client.RenderDetail(limit)
 }

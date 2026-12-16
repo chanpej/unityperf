@@ -212,7 +212,7 @@ export interface ImportProgressEvent {
   fileName: string;
 }
 
-export type OverlayId = 'frames' | 'analysis' | 'logs' | 'adbLogs';
+export type OverlayId = 'frameDebugger' | 'frames' | 'analysis' | 'logs' | 'adbLogs';
 
 export type ProfilerModuleId =
   | 'cpu'

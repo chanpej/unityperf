@@ -6,10 +6,11 @@ interface Props {
   title?: string;
   subtitle?: string;
   controls?: WindowControls;
+  children?: React.ReactNode;
 }
 
 /** 自绘标题栏：拖拽、双击最大化、最小化/最大化/关闭。 */
-export function TitleBar({ title = 'unityperf', subtitle = '', controls }: Props) {
+export function TitleBar({ title = 'unityperf', subtitle = '', controls, children }: Props) {
   const win = controls ?? defaultControls;
   const [maximised, setMaximised] = useState(false);
 
@@ -38,6 +39,8 @@ export function TitleBar({ title = 'unityperf', subtitle = '', controls }: Props
         <span className="titlebar-title">{title}</span>
         {subtitle ? <span className="titlebar-sub">{subtitle}</span> : null}
       </div>
+      {children}
+      {children && <div className="titlebar-space" onDoubleClick={() => win.toggleMaximise().then(refresh).catch(() => {})}/>}
       <div className="titlebar-controls">
         <button
           type="button"

@@ -27,12 +27,15 @@ const (
 	// 对话框关掉后同一条连接会继续吐帧。真正的对端关闭（EOF/RST）或用户点
 	// 断开才会结束会话。采集中每秒有几十帧，正常绝不会触发这次等待。
 	IdleTimeout = 10 * time.Second
+	// 大分辨率渲染输出经无线 ADB 回传可能超过 10 秒。首字节到达后，
+	// 为报头和完整负载设置独立的总时限，防止残缺报文永远占住连接。
+	messageTimeout = 60 * time.Second
 	// EditorIdentity 是本工具在宣告报文里自报的身份，前缀与 Editor 一致，
 	// 便于 Player 侧日志区分连接来源。
 	EditorIdentity = "UnityEditor.Profiler"
 )
 
-// readIdleTimeout 是读取循环每次 Read 的截止时间，默认等于 IdleTimeout。
+// readIdleTimeout 只用于等待下一条报文的首字节。
 // 单测可改短，避免为「切后台再恢复」等十几秒。
 var readIdleTimeout = IdleTimeout
 
@@ -105,17 +108,22 @@ type Session struct {
 	AreaMask   uint32
 	Categories []string
 
-	mu         sync.Mutex
-	conn       net.Conn
-	handshake  protocol.Handshake
-	decoder    *Decoder
-	cancel     context.CancelFunc
-	done       chan struct{}
-	deep       bool
-	callStacks bool
-	memory     *memoryTransfer
-	onRaw      func([]byte)
-	onLog      func(string, string)
+	mu           sync.Mutex
+	conn         net.Conn
+	handshake    protocol.Handshake
+	decoder      *Decoder
+	cancel       context.CancelFunc
+	done         chan struct{}
+	deep         bool
+	callStacks   bool
+	memory       *memoryTransfer
+	debugVersion uint32
+	debugDetail  []byte
+	debugReply   chan []byte
+	debugConn    net.Conn
+	debugCount   int
+	onRaw        func([]byte)
+	onLog        func(string, string)
 }
 
 // NewSession 创建未连接的会话。
@@ -255,6 +263,9 @@ func (s *Session) connectTransport(conn net.Conn, incoming bool, onFrame FrameHa
 		return protocol.Handshake{}, errors.New("unityprofiler: already connected")
 	}
 	s.memory = nil
+	s.debugVersion = 22
+	s.debugDetail = nil
+	s.debugConn = nil
 	s.conn = conn
 	s.handshake = hs
 	s.decoder = NewDecoder(nil)
@@ -264,7 +275,7 @@ func (s *Session) connectTransport(conn net.Conn, incoming bool, onFrame FrameHa
 	s.callStacks = false
 	s.mu.Unlock()
 
-	go s.readLoop(ctx, conn, br, intro.Pending, incoming, onFrame, onLog, onClosed, done)
+	go s.readLoop(ctx, conn, br, intro.Pending, onFrame, onLog, onClosed, done)
 	return hs, nil
 }
 
@@ -407,7 +418,31 @@ func deviceModelFromID(id string) string {
 	return strings.ReplaceAll(strings.TrimSpace(inner), "_", " ")
 }
 
-func (s *Session) readLoop(ctx context.Context, conn net.Conn, br *bufio.Reader, pending [][]byte, incoming bool, onFrame FrameHandler, onLog func(string, string), onClosed func(error), done chan struct{}) {
+// 只在未消费报文的任何字节时重试。ReadMessage 开始后丢弃半包再读会把像素当作下一条报头。
+// Session.Close 会关闭连接，立即打断 Peek 或 ReadFull。
+func readSessionMessage(ctx context.Context, conn net.Conn, br *bufio.Reader, idle, budget time.Duration) (Message, error) {
+	for br.Buffered() == 0 {
+		if err := ctx.Err(); err != nil {
+			return Message{}, err
+		}
+		if err := conn.SetReadDeadline(time.Now().Add(idle)); err != nil {
+			return Message{}, err
+		}
+		if _, err := br.Peek(1); err != nil && !isTimeout(err) {
+			return Message{}, err
+		}
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(budget)); err != nil {
+		return Message{}, err
+	}
+	msg, err := ReadMessage(br)
+	if isTimeout(err) {
+		return Message{}, fmt.Errorf("unityprofiler: 接收完整报文超过 %s，请检查网络连接：%w", budget, err)
+	}
+	return msg, err
+}
+
+func (s *Session) readLoop(ctx context.Context, conn net.Conn, br *bufio.Reader, pending [][]byte, onFrame FrameHandler, onLog func(string, string), onClosed func(error), done chan struct{}) {
 	defer close(done)
 
 	// 解码出的帧先攒着，等放开会话锁之后再回调。
@@ -455,21 +490,17 @@ func (s *Session) readLoop(ctx context.Context, conn net.Conn, br *bufio.Reader,
 		}
 	}
 	for loopErr == nil {
-		// 每条报文都续一次读等待。超时通常发生在「下一条报文的第一个字节」
-		// （App 进后台、Player 暂停上报），bufio 里没有半包，可以继续等。
-		if !incoming {
-			_ = conn.SetReadDeadline(time.Now().Add(readIdleTimeout))
-		}
-		msg, err := ReadMessage(br)
+		msg, err := readSessionMessage(ctx, conn, br, readIdleTimeout, messageTimeout)
 		if err != nil {
 			if ctx.Err() != nil {
 				break
 			}
-			if isTimeout(err) {
-				continue
-			}
 			loopErr = err
 			break
+		}
+		if msg.ID == frameDebugReplyID {
+			s.receiveRenderEvents(conn, msg)
+			continue
 		}
 		if msg.ID != MsgIDProfilerData {
 			s.receiveMemory(conn, msg)
@@ -585,28 +616,39 @@ func (s *Session) Connected() bool {
 	return s.conn != nil
 }
 
-// SetProfilerOptions 向 Player 下发 Deep Profile / Call Stacks 开关。
-// 只影响之后的帧；已采集数据不变。未连接时返回 ErrNotConnected。
-//
-// deep 目前只记录状态、不下发：MsgIDProfilerSetup 整个 u32 逐位实测过，里面只有
-// 分配调用栈的开关，没有一位能让采样树变深，Deep Profile 应是另一条尚未逆向出的
-// 报文。此前把它塞进 bit0，反而悄悄改掉了调用栈模式。
+// SetProfilerOptions sends Unity 2022's independent allocation and script switches.
 func (s *Session) SetProfilerOptions(deep, callStacks bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.conn == nil {
 		return ErrNotConnected
 	}
-	s.deep = deep
-	s.callStacks = callStacks
-	var flags uint32
-	if callStacks {
-		flags = CallstackFlagsDefault
+	if deep && !s.handshake.DeepProfilerSupported {
+		return errors.New("当前 Player 未声明 Deep Profile 支持，请在 Development Build 中启用 Deep Profiling Support")
 	}
 	_ = s.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-	err := WriteMessage(s.conn, MsgIDProfilerSetup, EncodeCallstackFlags(flags))
-	_ = s.conn.SetWriteDeadline(time.Time{})
-	return err
+	defer s.conn.SetWriteDeadline(time.Time{})
+	if callStacks != s.callStacks {
+		var flags uint32
+		if callStacks {
+			flags = CallstackFlagsDefault
+		}
+		if err := WriteMessage(s.conn, MsgIDProfilerSetup, EncodeCallstackFlags(flags)); err != nil {
+			return err
+		}
+		s.callStacks = callStacks
+	}
+	if deep != s.deep {
+		var mode [4]byte
+		if deep {
+			mode[0] = 1
+		}
+		if err := WriteMessage(s.conn, MsgIDDeepProfiling, mode[:]); err != nil {
+			return err
+		}
+		s.deep = deep
+	}
+	return nil
 }
 
 // ProfilerOptions 返回当前已下发的 Deep Profile / Call Stacks 状态。
@@ -620,6 +662,16 @@ func (s *Session) ProfilerOptions() (deep, callStacks bool) {
 func (s *Session) Close() {
 	s.mu.Lock()
 	conn := s.conn
+	if conn != nil && s.debugConn == conn {
+		_ = s.writeDebugCommand(conn, 1)
+		s.debugDetail = nil
+		s.debugConn = nil
+	}
+	if conn != nil && s.deep {
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = WriteMessage(conn, MsgIDDeepProfiling, []byte{0, 0, 0, 0})
+		s.deep = false
+	}
 	cancel := s.cancel
 	done := s.done
 	s.conn = nil

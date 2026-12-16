@@ -3,6 +3,7 @@ import type { FrameData, FrameRange } from '../types';
 import { adjustCpuChartMax, chartMax, DEFAULT_CPU_CHART_MAX_Y, extractModuleSeries, formatChartAxisValue, memoryMetricAvailable, type ModuleDef } from '../lib/profiler';
 import { formatProfilerValue } from '../lib/format';
 import { drawCpuAreas, moveChartSeries } from '../lib/cpuChart';
+import { useChartHeight } from './useChartHeight';
 
 interface Props {
   module: ModuleDef;
@@ -27,10 +28,10 @@ interface Props {
 }
 
 const GRID = 'rgba(148, 163, 184, 0.14)';
-const SELECT = 'rgba(226, 232, 240, 0.95)';
-const LABEL = 'rgba(148, 163, 184, 0.75)';
+const SELECT = '#0964cf';
+const LABEL = '#656b77';
 /** 每条轨道共享的图内纵轴宽度，保证所有帧的 X 坐标对齐。 */
-const Y_AXIS_WIDTH = 42;
+import { Y_AXIS_WIDTH } from '../lib/viewport';
 const OVERFLOW = '#ff3158';
 
 function indexFromClick(clientX: number, left: number, width: number, count: number): number {
@@ -100,7 +101,8 @@ export function ProfilerChart({
   const maxY = yAxisMax ?? autoMaxY;
   const yAxisMaxRef = useRef(maxY);
   const supportsOverflowIndicator = supportsAdjustableYAxis;
-  const chartHeight = height ?? (isMemory ? 170 : 88);
+  const resize = useChartHeight(module.id, module.label);
+  const chartHeight = resize.height ? resize.height - 1 : height ?? (isMemory ? 170 : 88);
   const overflowingFrames = useMemo(() => {
     if (!supportsOverflowIndicator) return 0;
     return frames.reduce((count, _, i) => {
@@ -262,7 +264,7 @@ export function ProfilerChart({
           ctx.stroke();
           const label = `${fps} FPS`;
           const textY = Math.max(13, y - 2);
-          ctx.fillStyle = 'rgba(14, 17, 23, 0.85)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.93)';
           ctx.fillRect(plotX + 3, textY - 8, ctx.measureText(label).width + 4, 10);
           ctx.fillStyle = SELECT;
           ctx.fillText(label, plotX + 5, textY);
@@ -350,6 +352,7 @@ export function ProfilerChart({
     <div
       className={`profiler-chart ${isCpu ? 'profiler-chart--cpu' : ''} ${isMemory ? 'profiler-chart--memory' : ''} ${active ? 'is-active' : ''} ${fillAvailableHeight ? 'profiler-chart--fill' : ''}`}
       data-testid={`profiler-chart-${module.id}`}
+      style={resize.style}
       data-active={active ? 'true' : 'false'}
       data-memory={isMemory ? 'true' : undefined}
       data-y-max={isCpu ? maxY.toFixed(2) : undefined}
@@ -538,6 +541,7 @@ export function ProfilerChart({
           />
         )}
       </div>
+      {resize.handle}
     </div>
   );
 }

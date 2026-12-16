@@ -100,3 +100,10 @@ describe('ProfilerToolbar', () => {
     expect(screen.getByLabelText('Call Stacks')).toBeDisabled();
   });
 });
+
+it('prevents enabling Deep Profile on an unsupported player without disabling call stacks', () => {
+  renderBar({deepProfilerSupported:false, deepProfiling:true});
+  expect(screen.getByLabelText('Deep Profile')).toBeDisabled();
+  expect(screen.getByLabelText('Deep Profile')).not.toBeChecked();
+  expect(screen.getByLabelText('Call Stacks')).toBeEnabled();
+});

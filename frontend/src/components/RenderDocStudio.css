@@ -1,0 +1,14 @@
+.rd-studio {position:fixed;inset:37px 0 0;z-index:2000;display:flex;flex-direction:column;background:var(--bg);color:var(--text)}
+body:has(.rd-studio) .title-menu {display:none}
+.rds-bar {height:50px;flex:none;display:flex;align-items:center;gap:10px;padding:0 15px;background:#fafbfc;border-bottom:var(--line);font-size:13px}
+.rds-bar strong {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+.rds-eid {color:var(--text-dim);white-space:nowrap}
+.rds-bar .switcher {margin-left:auto}
+.rds-bar .switcher button {padding:4px 12px}
+.rds-bar .btn,.rds-bar select {flex:none;min-height:31px}
+.rds-load {flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--text-dim);padding:20px}
+.rds-load strong {color:var(--text);font-size:18px}
+.rds-load p {max-width:70ch;overflow-wrap:anywhere}
+.rds-load>div {display:flex;gap:10px}
+.rds-notice {position:absolute;right:12px;max-width:65%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:7px 14px;color:var(--text);background:var(--soft);border-radius:9px;pointer-events:none}
+@media (max-width:1150px) {.rds-bar{gap:6px;padding:0 8px}.rds-bar .switcher button{padding:4px 7px}}

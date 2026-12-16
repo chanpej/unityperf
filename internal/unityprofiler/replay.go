@@ -44,24 +44,55 @@ func ReplayFrames(chunks [][]byte) ([]profileframe.Frame, error) {
 
 // ReplayFramesWithProgress is ReplayFrames with a per-chunk progress callback.
 func ReplayFramesWithProgress(chunks [][]byte, progress ReplayProgress) (frames []profileframe.Frame, err error) {
+	err = VisitFrames(chunks, progress, func(frame profileframe.Frame) { frames = append(frames, frame) })
+	if err != nil {
+		return nil, err
+	}
+	return frames, nil
+}
+
+// CheckFrameWindow checks that the raw stream can reproduce exactly the
+// visible interval without retaining another copy of the decoded hierarchies.
+func CheckFrameWindow(raw [][]byte, visible []profileframe.Frame) error {
+	n := 0
+	mismatch := false
+	err := VisitFrames(raw, nil, func(f profileframe.Frame) {
+		if n < len(visible) {
+			v := visible[n]
+			mismatch = mismatch || f.Summary.FrameIndex != v.Summary.FrameIndex || f.PlayerStartNS != v.PlayerStartNS || f.PlayerEndNS != v.PlayerEndNS || f.ClockEpoch != v.ClockEpoch
+		}
+		n++
+	})
+	if err != nil {
+		return err
+	}
+	if len(visible) > 0 && (mismatch || n != len(visible)) {
+		return errors.New("原始流与可见帧区间不一致")
+	}
+	return nil
+}
+
+// VisitFrames decodes sequentially without retaining all completed frames.
+func VisitFrames(chunks [][]byte, progress ReplayProgress, visit func(profileframe.Frame)) error {
+	count := 0
 	report := func(done int) {
 		if progress != nil {
 			progress(done, len(chunks))
 		}
 	}
 	if len(chunks) == 0 {
-		return nil, errors.New("原始 Profiler 数据为空")
+		return errors.New("原始 Profiler 数据为空")
 	}
 	hdr, ok := firstStreamHeader(chunks)
 	if !ok {
-		return nil, ErrNoStreamHeader
+		return ErrNoStreamHeader
 	}
 	h, err := ParseStreamHeader(hdr)
 	if err != nil {
-		return nil, fmt.Errorf("Profiler 数据流头无效：%w", err)
+		return fmt.Errorf("Profiler 数据流头无效：%w", err)
 	}
 	if !IsSupportedStreamVersion(h.FormatVersion) {
-		return nil, fmt.Errorf("Profiler 数据流格式 %#x 不受支持（仅支持 Unity %s，格式 %#x）",
+		return fmt.Errorf("Profiler 数据流格式 %#x 不受支持（仅支持 Unity %s，格式 %#x）",
 			h.FormatVersion, protocol.SupportedUnityMajor, Unity2022StreamVersion)
 	}
 
@@ -69,7 +100,8 @@ func ReplayFramesWithProgress(chunks [][]byte, progress ReplayProgress) (frames 
 	onFrame := func(snap FrameSnapshot) {
 		frame := ToMemoryFrame(snap)
 		frame.ClockEpoch = epoch
-		frames = append(frames, frame)
+		count++
+		visit(frame)
 	}
 	dec := NewDecoder(onFrame)
 	report(0)
@@ -77,7 +109,7 @@ func ReplayFramesWithProgress(chunks [][]byte, progress ReplayProgress) (frames 
 		if IsStreamHeader(c) {
 			header, _ := ParseStreamHeader(c)
 			if !IsSupportedStreamVersion(header.FormatVersion) {
-				return nil, fmt.Errorf("Profiler 数据流格式 %#x 不受支持", header.FormatVersion)
+				return fmt.Errorf("Profiler 数据流格式 %#x 不受支持", header.FormatVersion)
 			}
 			if epoch > 0 {
 				dec = NewDecoder(onFrame)
@@ -86,12 +118,12 @@ func ReplayFramesWithProgress(chunks [][]byte, progress ReplayProgress) (frames 
 		}
 		_ = dec.Feed(c)
 		if dec.stats.Desynced {
-			return nil, fmt.Errorf("Profiler 数据流解析失步（分块 %d）：%s", i, dec.stats.LastError)
+			return fmt.Errorf("Profiler 数据流解析失步（分块 %d）：%s", i, dec.stats.LastError)
 		}
 		report(i + 1)
 	}
 	st := dec.Stats()
-	if len(frames) == 0 {
+	if count == 0 {
 		reason := st.LastError
 		if reason == "" && st.DroppedChunks > 0 {
 			reason = fmt.Sprintf("丢弃了 %d 个分块", st.DroppedChunks)
@@ -99,9 +131,9 @@ func ReplayFramesWithProgress(chunks [][]byte, progress ReplayProgress) (frames 
 		if reason == "" {
 			reason = "未找到有效帧边界"
 		}
-		return nil, fmt.Errorf("未能从原始数据中解析出任何帧：%s", reason)
+		return fmt.Errorf("未能从原始数据中解析出任何帧：%s", reason)
 	}
-	return frames, nil
+	return nil
 }
 
 func firstStreamHeader(chunks [][]byte) ([]byte, bool) {

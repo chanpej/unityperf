@@ -106,3 +106,17 @@ func (c *Client) CaptureMemory(ctx context.Context) ([]byte, error) { return c.s
 func (c *Client) MemoryCaptureProgress() (bool, int) {
 	return c.sess.MemoryCaptureProgress()
 }
+
+func (c *Client) CaptureRenderEvents(ctx context.Context) ([]unityprofiler.RenderEvent, error) {
+	return c.sess.CaptureRenderEvents(ctx)
+}
+
+func (c *Client) BeginRenderDebug(ctx context.Context) ([]unityprofiler.RenderEvent, error) {
+	return c.sess.BeginRenderDebug(ctx)
+}
+func (c *Client) SetRenderLimit(limit int) error { return c.sess.SetRenderLimit(limit) }
+func (c *Client) EndRenderDebug() error          { return c.sess.EndRenderDebug() }
+
+func (c *Client) RenderDetail(limit int) (*unityprofiler.RenderDetail, error) {
+	return c.sess.RenderDetail(limit)
+}

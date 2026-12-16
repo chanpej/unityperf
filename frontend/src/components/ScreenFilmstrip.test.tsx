@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ScreenFilmstrip } from './ScreenFilmstrip';
 
@@ -43,4 +43,24 @@ it('places memory capture directly after the screenshot button and enables it fo
   expect(button).toBeDisabled();
   view.rerender(<ScreenFilmstrip {...props} connected />);
   expect(button).toBeEnabled();
+});
+
+it('compact mode puts screenshot settings in the 画面 menu without the memory capture button', async () => {
+  const host = document.createElement('span');
+  document.body.appendChild(host);
+  const setCapture = vi.fn(async () => {});
+  try {
+    render(<ScreenFilmstrip controlHost={host} fetchStrip={async () => ({ enabled: false, available: false, error: '', thumbnails: [], selected: null })}
+      setCapture={setCapture} startWireless={vi.fn()} connected start={0} count={10} selected={-1} onSelect={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Memory Profiler Capture' })).toBeNull();
+    const chip = screen.getByRole('button', { name: '画面' });
+    expect(host).toContainElement(chip);
+    fireEvent.click(chip);
+    const panel = screen.getByRole('dialog', { name: '画面' });
+    expect(within(panel).getByRole('checkbox', { name: '在时间轴上方显示缩略图' })).not.toBeChecked();
+    expect(within(panel).getByRole('checkbox', { name: '无线截图' })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: '采集截图' }));
+    await waitFor(() => expect(setCapture).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(within(panel).getByRole('checkbox', { name: '在时间轴上方显示缩略图' })).toBeChecked());
+  } finally { host.remove(); }
 });

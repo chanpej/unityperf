@@ -31,6 +31,8 @@ interface Props {
   onTimelineSeek?: (index: number) => void;
   onTimelineRange?: (range: FrameRange | null) => void;
   refreshTimeline?: boolean;
+  /** 跟随最新帧（实时录制）时，Timeline 在新帧数据到达前保留上一帧画面。 */
+  followTimeline?: boolean;
   getHeavyProfile?: (start: number, end: number) => Promise<HeavyProfile>;
   heavyRange?: FrameRange | null;
   onHeavyRange?: (range: FrameRange | null) => void;
@@ -44,13 +46,15 @@ type MemTab = 'simple' | 'detailed';
 
 /** 选中帧的模块详情：还原 Unity Profiler 底部面板。 */
 export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], callStacks = false, getTimeline, timelineSelection = -1, timelineFallback, onTimelineSeek, refreshTimeline,
-  getHeavyProfile, heavyRange, onHeavyRange, onTimelineRange, cpuTab: controlledCpuTab, onCpuTabChange, totalFrames = 0 }: Props) {
+  followTimeline = false, getHeavyProfile, heavyRange, onHeavyRange, onTimelineRange, cpuTab: controlledCpuTab, onCpuTabChange, totalFrames = 0 }: Props) {
   const [localCpuTab, setLocalCpuTab] = useState<CpuTab>('hierarchy');
   const cpuTab = controlledCpuTab ?? localCpuTab;
   const setCpuTab = onCpuTabChange ?? setLocalCpuTab;
   const [memTab, setMemTab] = useState<MemTab>('simple');
   const mod = moduleById(moduleId);
   const timelineFrame = frame ?? timelineFallback?.frame;
+  // 跟随实时时 frame 可能是上一次读到的帧，此时序号必须取同一次读取的序号，否则后端按序号找不到这帧。
+  const timelineIndex = timelineFallback && timelineFrame === timelineFallback.frame ? timelineFallback.index : timelineSelection;
 
   return (
     <div className="profiler-detail" data-testid="profiler-detail">
@@ -74,7 +78,7 @@ export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], call
         {moduleId === 'cpu' && cpuTab === 'timeline' && timelineFrame ? (
           <TimelineDetail frame={timelineFrame} hierarchy={hierarchy} load={getTimeline} seek={onTimelineSeek}
             onVisibleRange={onTimelineRange}
-            index={frame ? timelineSelection : (timelineFallback?.index ?? timelineSelection)} refresh={refreshTimeline} totalFrames={totalFrames} />
+            index={timelineIndex} refresh={refreshTimeline} follow={followTimeline} totalFrames={totalFrames} />
         ) : moduleId === 'memory' && memTab === 'detailed' ? (
           <MemorySnapshots miniGame={miniGame} />
         ) : !frame ? (
@@ -130,25 +134,87 @@ export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], call
   );
 }
 
-function TimelineDetail({ frame, hierarchy, load, index, refresh, seek, totalFrames, onVisibleRange }: {
+type TimelinePage = { index: number; frameIndex: number; frame?: FrameData; rows: CpuTimelineFrame[] };
+type TimelineTarget = { index: number; frameIndex: number; frame: FrameData; retries: number };
+
+function TimelineDetail({ frame, hierarchy, load, index, refresh, follow = false, seek, totalFrames, onVisibleRange }: {
   frame: FrameData;
   hierarchy: SampleNode[];
   load?: (index: number, frameIndex: number) => Promise<CpuTimelineFrame[]>;
   index: number;
   refresh?: boolean;
+  follow?: boolean;
   onVisibleRange?: (range: FrameRange | null) => void;
   totalFrames: number;
   seek?: (index: number) => void;
 }) {
-  const [loaded, setLoaded] = useState<{ index: number; frameIndex: number; rows: CpuTimelineFrame[] }>();
+  const [loaded, setLoaded] = useState<TimelinePage>();
   const frameIndex = frame.frameIndex;
-  const clicked = useRef<typeof loaded>(undefined);
-  const context = loaded?.index === index && loaded.frameIndex === frameIndex ? loaded.rows
-    : clicked.current?.index === index && clicked.current.frameIndex === frameIndex ? clicked.current.rows : undefined;
+  const clicked = useRef<TimelinePage | undefined>(undefined);
+  const exact = loaded?.index === index && loaded.frameIndex === frameIndex ? loaded
+    : clicked.current?.index === index && clicked.current.frameIndex === frameIndex ? clicked.current : undefined;
+  // 跟随最新帧时目标每次刷新都会变化。新帧的泳道到达前完整保留上一帧（帧、序号、泳道），
+  // 到达后一次切换，避免每次刷新先清空再重画造成闪烁。
+  const stale = !exact && follow && loaded?.frame && loaded.rows.length ? loaded : undefined;
+  const shownIndex = stale ? stale.index : index;
+  const shownFrame = stale?.frame ?? frame;
+  const shownFrameIndex = shownFrame.frameIndex;
+  const context = (exact ?? stale)?.rows;
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const retryTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const loadRef = useRef(load);
+  loadRef.current = load;
   const generation = useRef(0);
   const inFlight = useRef(new Set<string>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; clearTimeout(retryTimer.current); };
+  }, []);
+  // 实时跟随只保留一个请求：完成后再请求最新目标，慢请求的结果也会先显示出来。
+  const wanted = useRef<TimelineTarget | null>(null);
+  const busy = useRef(false);
+  const pumpLive = useCallback(function run() {
+    const target = wanted.current;
+    const fetch = loadRef.current;
+    if (busy.current || !target || !fetch) return;
+    busy.current = true;
+    const finish = (rows: CpuTimelineFrame[]) => {
+      busy.current = false;
+      if (!mounted.current) return;
+      if (followRef.current) {
+        setLoaded((previous) => rows.length || !previous?.rows.length ? { ...target, rows } : previous);
+      }
+      if (wanted.current && wanted.current !== target) run();
+      else if (wanted.current === target && refreshRef.current && target.retries < 4) {
+        // 出帧暂停时最新帧的邻帧和线程可能还没到齐，与非跟随模式一样每 500ms 补读，最多 4 次。
+        retryTimer.current = setTimeout(() => {
+          if (wanted.current !== target) return;
+          wanted.current = { ...target, retries: target.retries + 1 };
+          run();
+        }, 500);
+      }
+    };
+    fetch(target.index, target.frameIndex).then((rows) => finish(rows ?? []), () => finish([]));
+  }, []);
   useEffect(() => {
     if (!load) return;
+    if (follow) {
+      const current = wanted.current;
+      if (!current || current.index !== index || current.frameIndex !== frameIndex) {
+        clearTimeout(retryTimer.current);
+        wanted.current = { index, frameIndex, frame: frameRef.current, retries: 0 };
+        pumpLive();
+      }
+      return;
+    }
+    wanted.current = null;
+    clearTimeout(retryTimer.current);
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cached = clicked.current?.index === index && clicked.current.frameIndex === frameIndex ? clicked.current : undefined;
@@ -156,15 +222,16 @@ function TimelineDetail({ frame, hierarchy, load, index, refresh, seek, totalFra
     const fetchThreads = async () => {
       try {
         const rows = await load(index, frameIndex);
+        const current = frameRef.current;
         if (active) setLoaded((previous) => {
           // The new centered page may cover only half of the panned viewport.
           // Keep both edges in the clicked frame's coordinate system.
           const base = previous?.index === index && previous.frameIndex === frameIndex ? previous : cached;
-          if (!rows.length) return base ?? { index, frameIndex, rows };
-          if (!base) return { index, frameIndex, rows };
+          if (!rows.length) return base ?? { index, frameIndex, frame: current, rows };
+          if (!base) return { index, frameIndex, frame: current, rows };
           const first = rows[0].frameIndex;
           const last = rows[rows.length - 1].frameIndex;
-          return { index, frameIndex, rows: [
+          return { index, frameIndex, frame: current, rows: [
             ...base.rows.filter((row) => row.frameIndex < first), ...rows,
             ...base.rows.filter((row) => row.frameIndex > last),
           ] };
@@ -180,12 +247,14 @@ function TimelineDetail({ frame, hierarchy, load, index, refresh, seek, totalFra
     };
     void fetchThreads();
     return () => { active = false; generation.current++; inFlight.current.clear(); clearTimeout(timer); };
-  }, [load, index, frameIndex, refresh]);
+  }, [load, index, frameIndex, refresh, follow, pumpLive]);
+  // 显示的帧变化后，旧帧发起的扩展页不再适用。
+  useEffect(() => () => { generation.current++; inFlight.current.clear(); }, [shownIndex, shownFrameIndex]);
   const extend = useCallback(async (edge: CpuTimelineFrame, direction: -1 | 1) => {
     if (!load || !context) return;
     const center = context.findIndex((row) => row.selected);
     if (center < 0) return;
-    const edgeIndex = index - center + (direction < 0 ? 0 : context.length - 1);
+    const edgeIndex = shownIndex - center + (direction < 0 ? 0 : context.length - 1);
     const epoch = generation.current;
     const key = `${epoch}:${direction}:${edge.frameIndex}`;
     if (inFlight.current.has(key)) return;
@@ -200,7 +269,7 @@ function TimelineDetail({ frame, hierarchy, load, index, refresh, seek, totalFra
       }));
       if (!extension.length) return;
       setLoaded((previous) => {
-        if (previous?.index !== index || previous.frameIndex !== frameIndex) return previous;
+        if (previous?.index !== shownIndex || previous.frameIndex !== shownFrameIndex) return previous;
         const rows = previous.rows;
         if (rows[direction < 0 ? 0 : rows.length - 1]?.frameIndex !== edge.frameIndex) return previous;
         return { ...previous, rows: direction < 0 ? [...extension, ...rows] : [...rows, ...extension] };
@@ -210,23 +279,23 @@ function TimelineDetail({ frame, hierarchy, load, index, refresh, seek, totalFra
     } finally {
       inFlight.current.delete(key);
     }
-  }, [load, context, index, frameIndex]);
+  }, [load, context, shownIndex, shownFrameIndex]);
   const selectNeighbor = seek && context ? (neighbor: CpuTimelineFrame) => {
     const center = context.findIndex((candidate) => candidate.selected);
     const position = context.indexOf(neighbor);
     if (center < 0 || position < 0) return;
-    const nextIndex = index + position - center;
+    const nextIndex = shownIndex + position - center;
     // Keep already-visible lanes while the backend loads the new frame's neighborhood.
     clicked.current = { index: nextIndex, frameIndex: neighbor.frameIndex, rows: context.map((row) => ({
       ...row, selected: row === neighbor, offsetMs: row.offsetMs - neighbor.offsetMs,
     })) };
     seek(nextIndex);
   } : undefined;
-  return <CpuTimeline frame={frame} hierarchy={load ? [] : hierarchy} context={context}
-    selectionIndex={index} onVisibleRange={onVisibleRange}
+  return <CpuTimeline frame={shownFrame} hierarchy={load ? [] : hierarchy} context={context}
+    selectionIndex={shownIndex} onVisibleRange={onVisibleRange} live={follow}
     onExtend={extend}
-    canPageLeft={!!context && index > context.findIndex((row) => row.selected)}
-    canPageRight={!!context && index + context.length - context.findIndex((row) => row.selected) < totalFrames}
+    canPageLeft={!!context && shownIndex > context.findIndex((row) => row.selected)}
+    canPageRight={!!context && shownIndex + context.length - context.findIndex((row) => row.selected) < totalFrames}
     loadingContext={!!load && context === undefined} onSelectNeighbor={selectNeighbor} />;
 }
 

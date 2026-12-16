@@ -1,0 +1,18 @@
+# Wails rewrites bindings with LF. Keep generated text stable on Windows.
+frontend/bindings/**/*.ts text eol=lf
+
+# Go embeds these inputs byte for byte.
+frontend/index.html text eol=lf
+frontend/public/*.css text eol=lf
+internal/capture/editor_export.cs text eol=lf
+internal/iosenergy/worker.py text eol=lf
+internal/ioslogs/worker.py text eol=lf
+internal/rdpack/assets/*.json text eol=lf
+internal/rdpack/assets/*.txt text eol=lf
+internal/rdpack/assets/*.md text eol=lf
+services/renderdoc*.py text eol=lf
+
+*.exe binary
+*.zip binary
+*.rar binary
+*.uppc binary

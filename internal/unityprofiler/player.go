@@ -451,6 +451,11 @@ func (g *frameGenerator) shape() FrameShape {
 func (g *frameGenerator) writeFrame(w, render *RecordWriter, csFlags uint32) FrameShape {
 	g.index++
 	s := g.shape()
+	g.writeShape(w, render, csFlags, s)
+	return s
+}
+
+func (g *frameGenerator) writeShape(w, render *RecordWriter, csFlags uint32, s FrameShape) {
 	ms := func(v float64) int64 { return int64(v * 1e6) }
 
 	start := g.nowNS
@@ -512,8 +517,6 @@ func (g *frameGenerator) writeFrame(w, render *RecordWriter, csFlags uint32) Fra
 
 	w.End(mkMainThread, end)
 	g.nowNS = end
-	// 下一条帧边界记录由后续帧写出；此处预留帧间空隙，使帧跨度等于 TotalMs。
-	return s
 }
 
 // writeScriptSamples 写脚本方法与分配采样。

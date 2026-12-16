@@ -230,9 +230,9 @@ it('reports Connect App apply, failure and clearing in the panel', async () => {
   await userEvent.click(submit);
   expect(screen.getByRole('alert')).toHaveTextContent('请输入手机 Wi-Fi IPv4 地址');
   await userEvent.clear(input);
-  await userEvent.type(input, '10.4.90.128');
+  await userEvent.type(input, '192.0.2.128');
   await userEvent.click(submit);
-  expect(screen.getByRole('status')).toHaveTextContent('已应用手机 IP 10.4.90.128');
+  expect(screen.getByRole('status')).toHaveTextContent('已应用手机 IP 192.0.2.128');
   await userEvent.clear(input);
   expect(screen.queryByRole('status')).toBeNull();
   await userEvent.click(submit);

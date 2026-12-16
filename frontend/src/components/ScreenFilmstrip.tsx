@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { Camera, Images, Square } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { TrackMenu, type TrackTone } from './TrackMenu';
 
 import { readSetting, writeSetting } from '../lib/connectionPreferences';
 
@@ -15,6 +17,7 @@ interface Thumbnail {
 }
 
 export interface ScreenFilmstripData {
+  standaloneCount?: number;
   enabled: boolean;
   available: boolean;
   error: string;
@@ -34,15 +37,30 @@ interface Props {
   count: number;
   selected: number;
   onSelect: (selected: number) => void;
+  /** 跟随最新帧（实时录制）：选中帧每次刷新都会变化，新截图取回前继续显示最近一次的选中帧截图。 */
+  follow?: boolean;
+  /** 传入时把截图设置收进模块行的“画面”按钮；为 null 表示按钮位置尚未挂载。 */
+  controlHost?: HTMLElement | null;
+}
+
+/** 模块行“画面”按钮上的状态。 */
+export function screenTrackState(strip: ScreenFilmstripData, error: string): { tone: TrackTone; state?: string } {
+  if (error || strip.error) return { tone: 'error', state: '异常' };
+  if (strip.enabled) return { tone: 'live', state: '采集中' };
+  if (strip.available) return { tone: 'data', state: '已采集' };
+  return { tone: 'off' };
 }
 
 const empty: ScreenFilmstripData = { enabled: false, available: false, error: '', thumbnails: [], selected: null };
 const imageSource = (shot: Thumbnail) => `data:image/jpeg;base64,${shot.image}`;
 const timing = (shot: Thumbnail) => `估算偏移 ${shot.deltaMs >= 0 ? '+' : ''}${shot.deltaMs} ms · ${shot.streamed ? '连续采集' : `截图耗时 ${shot.captureMs} ms`}`;
 
-export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddress, startWireless, enableWireless, connected, start, count, selected, onSelect }: Props) {
+export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddress, startWireless, enableWireless, connected, start, count, selected, onSelect, controlHost, follow = false }: Props) {
+  const compact = controlHost !== undefined;
   const [strip, setStrip] = useState(empty);
   const [busy, setBusy] = useState(false);
+  const [shotIndex, setShotIndex] = useState(0);
+  const shotCount = strip.standaloneCount ?? 0;
   const [open, setOpen] = useState(false);
   const [wireless, setWireless] = useState(false);
   const [manualAddress, setAddress] = useState(() => readSetting('wirelessAddress'));
@@ -50,7 +68,7 @@ export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddr
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState('');
   const viewport = useRef({ start, count, selected });
-  viewport.current = { start, count, selected };
+  viewport.current = { start, count, selected: shotCount ? Math.min(shotIndex,shotCount-1) : selected };
 
   useEffect(() => {
     let disposed = false;
@@ -87,10 +105,9 @@ export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddr
     }
   };
 
-  const picked = strip.selected?.frame === selected ? strip.selected : null;
+  const picked = strip.selected && (strip.selected.frame === selected || follow) ? strip.selected : null;
   const visible = (strip.thumbnails ?? []).filter((shot) => shot.frame >= start && shot.frame < start + count);
-  return (
-    <section className="screen-filmstrip" aria-label="画面轨道">
+  const toolbar = (
       <div className="screen-filmstrip-toolbar">
         <button type="button" className="btn ghost" onClick={() => setOpen(!open)} aria-expanded={open}>画面轨道</button>
         {startWireless && <label><input type="checkbox" checked={wireless} disabled={busy || strip.enabled}
@@ -106,7 +123,7 @@ export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddr
           <Camera size={14} aria-hidden /> {strip.enabled ? '停止截图' : '采集截图'}
         </button>
         <MemoryCaptureButton miniGame={miniGame} connected={connected} />
-        {open && picked && <button type="button" className="btn ghost" onClick={() => setPreview(!preview)}>{preview ? '关闭预览' : '预览选中帧'}</button>}
+        {open && !shotCount && picked && <button type="button" className="btn ghost" onClick={() => setPreview(!preview)}>{preview ? '关闭预览' : '预览选中帧'}</button>}
         {(error || strip.error) && <small role="alert">{error || strip.error}</small>}
         <details className="cpu-mouse-guide"><summary>CPU Usage 操作指南</summary>
           <dl>
@@ -121,7 +138,36 @@ export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddr
         </details>
 
       </div>
-      {open && (
+  );
+  const failure = error || strip.error;
+  const track = screenTrackState(strip, error);
+  const summary = strip.enabled ? (wireless ? '正在通过无线 ADB 采集截图' : '正在采集手机画面')
+    : shotCount ? `存档中有 ${shotCount} 张截图`
+    : strip.available ? '已有截图，可在时间轴上方查看' : connected ? '未采集' : '连接设备后可采集';
+  const menu = <TrackMenu name="画面" icon={<Images size={14} aria-hidden />} tone={track.tone} state={track.state} detail={failure || summary}>
+    <div className="track-panel-head"><strong>画面轨道</strong><span role="status">{summary}</span></div>
+    <label className="track-check"><input type="checkbox" checked={open} onChange={(event) => setOpen(event.target.checked)} />在时间轴上方显示缩略图</label>
+    {!shotCount && <label className="track-check"><input type="checkbox" checked={preview} disabled={!open}
+      onChange={(event) => setPreview(event.target.checked)} />显示选中帧大图</label>}
+    {startWireless && <label className="track-check"><input type="checkbox" checked={wireless} disabled={busy || strip.enabled}
+      onChange={(event) => setWireless(event.target.checked)} />无线截图</label>}
+    {wireless && <div className="track-row"><span>地址</span><input className="input" aria-label="无线 ADB 地址" placeholder="手机 IP:连接端口" value={address}
+      disabled={busy || strip.enabled} onChange={(event) => { setAddress(event.target.value); writeSetting('wirelessAddress', event.target.value); }} /></div>}
+    {wireless && enableWireless && !connected && <button type="button" className="btn" disabled={busy}
+      title="在已授权的 USB 手机上开启 ADB TCP 5555 并填入 Wi-Fi 地址" onClick={async () => {
+        setBusy(true); setError('');
+        try { setAddress(await enableWireless()); } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+      }}>通过 USB 开启无线 ADB</button>}
+    <button type="button" className={strip.enabled ? 'btn track-primary' : 'btn primary track-primary'} onClick={toggle} disabled={!!(busy || (!strip.enabled && (!connected || (wireless && !address.trim()))))}>
+      {strip.enabled ? <><Square size={12} aria-hidden />停止截图</> : <><Camera size={14} aria-hidden />采集截图</>}
+    </button>
+    {failure && <p className="track-note is-error" role="alert">{failure}</p>}
+  </TrackMenu>;
+  return (
+    <section className="screen-filmstrip" aria-label="画面轨道">
+      {compact ? controlHost && createPortal(menu, controlHost) : toolbar}
+      {open && shotCount > 0 && <figure className="screen-filmstrip-preview"><label>截图 {Math.min(shotIndex+1,shotCount)} / {shotCount} <input type="range" aria-label="浏览截图" min={0} max={shotCount-1} value={Math.min(shotIndex,shotCount-1)} onChange={e=>setShotIndex(Number(e.target.value))}/></label>{strip.selected && <img src={imageSource(strip.selected)} alt="存档截图"/>}</figure>}
+      {open && !shotCount && (
         <div className="screen-filmstrip-row">
           {visible.map((shot) => (
             <button type="button" key={shot.frame} aria-label={`跳到采集帧 ${shot.frame + 1}`} title={timing(shot)}
@@ -134,7 +180,7 @@ export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddr
           {visible.length === 0 && <small className="dim">当前帧范围暂无对齐截图</small>}
         </div>
       )}
-      {open && preview && picked && (
+      {open && !shotCount && preview && picked && (
         <figure className="screen-filmstrip-preview">
           <img src={imageSource(picked)} alt="选中帧附近的手机画面" />
           <figcaption>{timing(picked)}</figcaption>

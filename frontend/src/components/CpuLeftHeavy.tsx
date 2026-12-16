@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FrameRange, HeavyProfile, HeavySample } from '../types';
 import { formatMs } from '../lib/format';
 import { categoryColor } from '../lib/hierarchy';
@@ -12,6 +12,8 @@ interface Props {
 }
 
 type Metric = 'totalMs' | 'calls' | 'average' | 'selfMs';
+type HeavyResult = { start: number; end: number; profile?: HeavyProfile; error?: string };
+type HeavyTarget = { start: number; end: number; load: Props['load'] };
 const average = (node: HeavySample) => node.calls > 0 ? node.totalMs / node.calls : 0;
 const rowHeight = 19;
 const pageSize = 100;
@@ -280,23 +282,47 @@ function FlameGraph({ roots }: { roots: HeavySample[] }) {
 }
 
 export function CpuLeftHeavy({ range: { start, end }, totalFrames, load, onSelectRange }: Props) {
-  const [profile, setProfile] = useState<HeavyProfile | null>(null);
-  const [error, setError] = useState('');
+  const [result, setResult] = useState<HeavyResult | null>(null);
   const [threadID, setThreadID] = useState('main');
   const [metric, setMetric] = useState<Metric>('totalMs');
   const [page, setPage] = useState(0);
+  // 跟随实时时范围就是最新一帧，每次刷新都会变化。同一时间只汇总一次，
+  // 新结果到达前继续显示上一次结果，避免反复清空成"正在汇总"。
+  const wanted = useRef<HeavyTarget | null>(null);
+  const busy = useRef(false);
+  const mounted = useRef(true);
   useEffect(() => {
-    let active = true;
-    setProfile(null);
-    setError('');
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const pump = useCallback(function run() {
+    const target = wanted.current;
+    if (busy.current || !target) return;
+    busy.current = true;
+    const finish = (next: HeavyResult) => {
+      busy.current = false;
+      if (!mounted.current) return;
+      setResult(next);
+      if (wanted.current !== target) run();
+    };
+    target.load(target.start, target.end).then(
+      (profile) => finish({ start: target.start, end: target.end, profile }),
+      (reason) => finish({ start: target.start, end: target.end, error: String(reason) }));
+  }, []);
+  useEffect(() => {
+    wanted.current = { start, end, load };
     setPage(0);
-    load(start, end).then((result) => {
-      if (active) setProfile(result);
-    }).catch((reason) => {
-      if (active) setError(String(reason));
-    });
-    return () => { active = false; };
-  }, [start, end, load]);
+    pump();
+  }, [start, end, load, pump]);
+  const profile = result?.profile ?? null;
+  const error = result?.error ?? '';
+  // 输入框正在编辑时，实时刷新带来的范围变化不覆盖用户输入。
+  const [draft, setDraft] = useState<{ first?: string; last?: string }>({});
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setDraft({});
+  }, [start, end]);
+  const rangeInput = { onFocus: () => { editing.current = true; }, onBlur: () => { editing.current = false; } };
 
   const threads = profile?.threads ?? [];
   const thread = threads.find((candidate) => candidate.id === threadID) ?? threads[0];
@@ -308,15 +334,18 @@ export function CpuLeftHeavy({ range: { start, end }, totalFrames, load, onSelec
   }, [thread, metric]);
   const pages = Math.ceil(functions.length / pageSize);
   return <section className="cpu-left-heavy" aria-label="Left Heavy">
-    <form key={`${start}:${end}`} className="heavy-controls" onSubmit={(event) => {
+    <form className="heavy-controls" onSubmit={(event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const first = Number(data.get('first')) - 1;
       const last = Number(data.get('last')) - 1;
+      setDraft({});
       onSelectRange({ start: Math.min(first, last), end: Math.max(first, last) });
     }}>
-      <label>起始帧序号 <input name="first" type="number" min={1} max={totalFrames} defaultValue={start + 1} required /></label>
-      <label>结束帧序号 <input name="last" type="number" min={1} max={totalFrames} defaultValue={end + 1} required /></label>
+      <label>起始帧序号 <input name="first" type="number" min={1} max={totalFrames} required {...rangeInput}
+        value={draft.first ?? String(start + 1)} onChange={(event) => { const first = event.target.value; setDraft((current) => ({ ...current, first })); }} /></label>
+      <label>结束帧序号 <input name="last" type="number" min={1} max={totalFrames} required {...rangeInput}
+        value={draft.last ?? String(end + 1)} onChange={(event) => { const last = event.target.value; setDraft((current) => ({ ...current, last })); }} /></label>
       <button className="btn ghost" type="submit">分析范围</button>
       <span className="dim">也可在 CPU 图上按住 Shift 拖选</span>
     </form>
@@ -328,7 +357,7 @@ export function CpuLeftHeavy({ range: { start, end }, totalFrames, load, onSelec
         </select></label>}
       </div>
       {thread ? <>
-        <FlameGraph key={`${start}:${end}:${thread.id}`} roots={thread.roots} />
+        <FlameGraph key={`${result?.start}:${result?.end}:${thread.id}`} roots={thread.roots} />
         <table className="profiler-table heavy-table" aria-label="函数汇总">
           <thead><tr><th>函数 / 采样</th>
             {([['calls', '调用次数'], ['average', '平均耗时'], ['totalMs', '累计耗时'], ['selfMs', '自身耗时']] as const).map(([id, label]) =>

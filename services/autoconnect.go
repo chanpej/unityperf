@@ -60,6 +60,9 @@ func autoconnectIPv4(addresses []net.Addr) []string {
 func (p *PerfService) StartAutoconnect(port int) error {
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
+	if err := p.renderDoc.checkUnityConnect(); err != nil {
+		return err
+	}
 	return p.listenAutoconnect(port)
 }
 
@@ -84,6 +87,7 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 		p.mu.Unlock()
 		return errors.New("已有连接或正在等待连接，请先断开")
 	}
+	p.resetEnergyLocked()
 	p.session.ClearAll()
 	p.captureGeneration++
 	p.archiveNotes = nil
@@ -98,7 +102,9 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 	p.wantLive = true
 	p.reconnecting = true
 	p.recording = true
+	p.startEnergyLocked()
 	p.captureRaw = true
+	p.rawGap = false
 	p.incoming = unityprofiler.ServeAutoconnect(listener, p.handleAutoconnect, p.trustedConnectPhone)
 	p.incomingPort = listener.Addr().(*net.TCPAddr).Port
 	p.mu.Unlock()
@@ -118,6 +124,9 @@ func (p *PerfService) handleAutoconnect(conn net.Conn) {
 			p.liveHost, _, _ = net.SplitHostPort(conn.RemoteAddr().String())
 			p.lastErr = ""
 			p.reconnecting = false
+		}
+		if !hs.DeepProfilerSupported {
+			p.deep = false
 		}
 		deep, stacks := p.deep, p.callStacks
 		p.mu.Unlock()

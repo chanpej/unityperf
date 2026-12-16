@@ -11,3 +11,16 @@ build/ios/xcode/gen/
 build/android/overlay.json
 build/android/gen/
 test/testdata
+
+# Local caches, diagnostics and interrupted Windows builds
+__pycache__/
+*.py[cod]
+/.pytest_cache/
+/frontend/coverage/
+/frontend/*.tsbuildinfo
+/wails_windows_*.syso
+/unityperf.log
+/unityperf-cli.log
+/coverage.out
+/coverage.html
+/internal/rdpack/assets/runtime-*.tmp

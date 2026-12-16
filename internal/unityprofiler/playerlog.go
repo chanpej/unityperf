@@ -64,8 +64,5 @@ func dispatchPlayerLog(msg Message, handler func(string, string)) {
 	case 4:
 		level = "Exception"
 	}
-	if len(text) > 4096 {
-		text = text[:4096]
-	}
 	handler(level, strings.TrimRight(strings.ToValidUTF8(string(text), "�"), "\x00"))
 }

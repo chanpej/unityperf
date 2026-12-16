@@ -5,10 +5,11 @@ import type { Status } from '../types';
 interface Props {
   status: Status;
   busy?: boolean;
+  showProfilerLabel?: boolean;
 }
 
 /** 底部状态栏：连接、采集、帧数。 */
-export function StatusBar({ status, busy = false }: Props) {
+export function StatusBar({ status, busy = false, showProfilerLabel = false }: Props) {
   const connected = status.connected;
   const reconnecting = !!status.reconnecting;
   const paused = connected && status.recording === false;
@@ -19,7 +20,7 @@ export function StatusBar({ status, busy = false }: Props) {
     <footer className="statusbar" data-testid="statusbar" role="status">
       <span className={`statusbar-item ${connected ? 'is-on' : reconnecting ? 'is-warn' : ''}`}>
         <span className={`conn-dot ${connected ? 'on' : reconnecting ? 'wait' : ''}`} aria-hidden />
-        {connectionLabel(status)}
+        {showProfilerLabel && 'Unity Profiler · '}{connectionLabel(status)}
       </span>
       <span className="statusbar-sep" aria-hidden />
       <span className={`statusbar-item ${paused || reconnecting ? 'is-warn' : connected ? 'is-on' : ''}`}>

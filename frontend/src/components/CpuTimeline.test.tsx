@@ -70,7 +70,22 @@ describe('CpuTimeline', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
+  it('defaults to Unity labels and remembers an explicit split layout', () => {
+    const style = () => screen.getByLabelText('文字样式', { exact: false });
+    try {
+      const { unmount } = render(<CpuTimeline frame={frame} hierarchy={tree} />);
+      expect(style()).toHaveDisplayValue('Unity 合并显示');
+      fireEvent.change(style(), { target: { value: 'split' } });
+      unmount();
+      render(<CpuTimeline frame={frame} hierarchy={tree} />);
+      expect(style()).toHaveDisplayValue('耗时分列');
+    } finally {
+      localStorage.removeItem('upa.cpuTimeline.labelStyle');
+    }
+  });
+
   it('switches from duration-first labels to combined labels that fade as their bars narrow', () => {
+    localStorage.setItem('upa.cpuTimeline.labelStyle', 'split');
     const fillText = vi.fn();
     const childAlpha: number[] = [];
     const context = {

@@ -214,13 +214,13 @@ func TestConnectAppOpaqueOrigin(t *testing.T) {
 
 func TestConnectAppWithoutADB(t *testing.T) {
 	p := &PerfService{} // Neither automatic nor pinned LAN mode requires an ADB runner.
-	if !p.trustedConnectPhone(context.Background(), "10.4.90.129") {
+	if !p.trustedConnectPhone(context.Background(), "192.0.2.129") {
 		t.Fatal("automatic connection rejected")
 	}
-	if err := p.SetConnectPhoneIP("10.4.90.128"); err != nil {
+	if err := p.SetConnectPhoneIP("192.0.2.128"); err != nil {
 		t.Fatal(err)
 	}
-	if !p.trustedConnectPhone(context.Background(), "10.4.90.128") || p.trustedConnectPhone(context.Background(), "10.4.90.129") {
+	if !p.trustedConnectPhone(context.Background(), "192.0.2.128") || p.trustedConnectPhone(context.Background(), "192.0.2.129") {
 		t.Fatal("LAN peer mismatch")
 	}
 	if p.SetConnectPhoneIP("not-an-IP") == nil {

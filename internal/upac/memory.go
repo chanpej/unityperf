@@ -17,6 +17,7 @@ const maxMemoryBytes = 1 << 30
 const maxMemoryEntries = 4096
 
 type MemoryEntry struct {
+	Thumbnail []byte        `json:"thumbnail,omitempty"`
 	Time      int64         `json:"time"`
 	Source    string        `json:"source"`
 	Target    string        `json:"target"`

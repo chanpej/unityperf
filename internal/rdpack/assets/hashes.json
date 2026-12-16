@@ -1,0 +1,9 @@
+{
+  "gpu/JSON-LICENSE.txt": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14",
+  "gpu/LICENSE.md": "e138ab549e028bce97b76f19bf811f89cbfe4087e6560b9ab8d88a591c699e13",
+  "gpu/UnityPerfGPU.exe": "9d2d4644c9d49b80f8c19e8d41f7928b522eb2a57722ccd6f8af5a9846f90533",
+  "gpu/plugins/android/org.renderdoc.renderdoccmd.arm32.apk": "38d62092925d8a737ddd4b2e74c63bb69cf458e543227e42c711fc8c20b97a9e",
+  "gpu/plugins/android/org.renderdoc.renderdoccmd.arm64.apk": "1f39e04c4792a23052ce6fdd079ed202ef00a74fb911b26b87ca03572bb862f2",
+  "gpu/renderdoc.dll": "415922d0c8a01deb0fe5a9d99752d97b796a74d9ad073d3394ab817cc5e84896",
+  "gpu/renderdoccmd.exe": "03e158859fe3c44e5b03d43c11978b86b34ab916983f13e89d5a71b15a40e480"
+}

@@ -25,3 +25,40 @@ export interface PlayerInfo {
     "transport": string;
     "serial": string;
 }
+
+/**
+ * Protocol 22 serializes twelve aligned UTF-8 strings, 43 32-bit fields,
+ * three byte flags, then the output image dimensions and bottom-up RGBA8.
+ */
+export interface RenderDetail {
+    "groups": RenderGroup[] | null;
+    "parameterError": string;
+    "limit": number;
+    "target": string;
+    "originalShader": string;
+    "shader": string;
+    "pass": string;
+    "lightMode": string;
+    "vertices": number;
+    "indices": number;
+    "instances": number;
+    "draws": number;
+    "targetWidth": number;
+    "targetHeight": number;
+    "output": string;
+}
+
+export interface RenderEvent {
+    "name": string;
+    "kind": number;
+}
+
+export interface RenderGroup {
+    "name": string;
+    "rows": RenderProperty[] | null;
+}
+
+export interface RenderProperty {
+    "name": string;
+    "value": string;
+}

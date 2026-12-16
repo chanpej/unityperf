@@ -52,6 +52,7 @@ tasks:
         vars:
           ARCH: '{{.ARCH}}'
       - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
+      - 'go build -trimpath -buildvcs=false -ldflags="-w -s" -o "{{.BIN_DIR}}/unityperf-cli.exe" ./cmd/unityperf-cli'
       - cmd: powershell Remove-item *.syso
         platforms: [windows]
       - cmd: rm -f *.syso

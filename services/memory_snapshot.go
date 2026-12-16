@@ -9,18 +9,21 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"unityperf/internal/adbforward"
 	"unityperf/internal/memsnap"
+	"unityperf/internal/screenshots"
 )
 
 type MemorySample struct {
-	Source string        `json:"source"`
-	Target string        `json:"target"`
-	Rows   []memsnap.Row `json:"rows"`
+	Thumbnail []byte        `json:"-"`
+	Source    string        `json:"source"`
+	Target    string        `json:"target"`
+	Rows      []memsnap.Row `json:"rows"`
 }
 
 func readMemorySnapshot(path string) (MemorySample, error) {
@@ -36,22 +39,30 @@ func (p *PerfService) memoryTarget(ctx context.Context) (adbforward.Runner, stri
 	p.mu.Lock()
 	run, serial, host := p.adbRun, p.usbSerial, p.liveHost
 	p.mu.Unlock()
-	if serial == "" {
+	if serial == "" && host == "" {
 		devices, err := adbforward.ListDevices(run)
 		if err != nil {
 			return nil, "", "", "", err
 		}
-		if len(devices) > 1 && host == "" {
+		switch len(devices) {
+		case 0:
+			return nil, "", "", "", errors.New("没有在线 ADB 设备，请连接手机后重试")
+		case 1:
+			serial = devices[0].Serial
+		default:
+			// A single USB transport is unambiguous even when the phone is
+			// also connected over Wi-Fi. Never use the first device as a guess.
 			out, e := run(ctx, "-d", "get-serialno")
-			if e == nil {
-				serial = strings.TrimSpace(out)
+			serial = strings.TrimSpace(out)
+			if e != nil || !slices.ContainsFunc(devices, func(d adbforward.Device) bool { return d.Serial == serial }) {
+				return nil, "", "", "", errors.New("有多个在线 ADB 连接，请先连接目标 Player 或仅保留一台 USB 手机")
 			}
 		}
-		if serial == "" {
-			serial, err = selectScreenDevice(ctx, run, host)
-			if err != nil {
-				return nil, "", "", "", err
-			}
+	} else if serial == "" {
+		var err error
+		serial, err = memoryPlayerDevice(ctx, run, host)
+		if err != nil {
+			return nil, "", "", "", err
 		}
 	}
 	out, err := run(ctx, "-s", serial, "shell", "dumpsys", "activity", "top")
@@ -93,6 +104,10 @@ func parsePSS(out string) ([]memsnap.Row, error) {
 	return rows, nil
 }
 func (p *PerfService) CaptureAndroidMemory() (MemorySample, error) {
+	return p.captureAndroidMemory(screenshots.Capture)
+}
+
+func (p *PerfService) captureAndroidMemory(capture func(context.Context, string) (screenshots.Shot, error)) (MemorySample, error) {
 	session := p.memorySession()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -100,6 +115,7 @@ func (p *PerfService) CaptureAndroidMemory() (MemorySample, error) {
 	if err != nil {
 		return MemorySample{}, err
 	}
+	thumbnail := p.captureMemoryThumbnail(serial, capture)
 	out, err := run(ctx, "-s", serial, "shell", "dumpsys", "meminfo", pid)
 	if err != nil {
 		return MemorySample{}, err
@@ -115,7 +131,7 @@ func (p *PerfService) CaptureAndroidMemory() (MemorySample, error) {
 	if err != nil {
 		return MemorySample{}, err
 	}
-	return p.rememberMemory(session, "", MemorySample{Source: "pss", Target: label, Rows: rows})
+	return p.rememberMemory(session, "", MemorySample{Thumbnail: thumbnail, Source: "pss", Target: label, Rows: rows})
 }
 
 func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
@@ -138,6 +154,7 @@ func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
 	if _, err = adb("shell", "test", "-d", root); err != nil {
 		return empty, fmt.Errorf("%s 尚未启用快照采集。在 Unity 2022 Android Development Build 中加入 UnityPerfMemoryCapture.cs，或导入已有 .snap。", pkg)
 	}
+	thumbnail := p.captureMemoryThumbnail(serial, screenshots.Capture)
 	var id [16]byte
 	if _, err = rand.Read(id[:]); err != nil {
 		return empty, err
@@ -178,6 +195,7 @@ func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
 	_, _ = adb("shell", "rm", "-f", prefix+".snap", prefix+".ready")
 	result.Target = "Memory " + time.Now().Format("15:04:05.000")
 	p.setMemoryPhase("saving", 0)
+	result.Thumbnail = thumbnail
 	return p.rememberMemory(session, tmp.Name(), result)
 }
 
@@ -256,6 +274,7 @@ func (p *PerfService) CaptureMiniGameMemory() (MemorySample, error) {
 	if !connected {
 		return empty, errors.New("请在小程序模式开启监听并连接小游戏 Player")
 	}
+	thumbnail := p.captureMemoryThumbnail("", screenshots.Capture)
 	f, err := os.CreateTemp("", ".minigame-snapshot-*")
 	if err != nil {
 		return empty, err
@@ -283,5 +302,6 @@ func (p *PerfService) CaptureMiniGameMemory() (MemorySample, error) {
 	}
 	sample.Target = "Memory " + time.Now().Format("15:04:05.000")
 	p.setMemoryPhase("saving", len(data))
+	sample.Thumbnail = thumbnail
 	return p.rememberMemory(session, f.Name(), sample)
 }

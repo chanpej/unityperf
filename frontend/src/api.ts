@@ -19,6 +19,12 @@ function normalizeHeavySamples(samples?: (WireHeavySample | null)[] | null): Hea
 }
 
 export const api = {
+  renderDetail: PerfService.RenderDetail,
+  beginRenderDebug: async () => await PerfService.BeginRenderDebug() ?? [],
+  setRenderLimit: PerfService.SetRenderLimit,
+  endRenderDebug: PerfService.EndRenderDebug,
+  captureRenderEvents: async () => await PerfService.CaptureRenderEvents() ?? [],
+  energy: { devices: async () => await PerfService.AndroidEnergyDevices() ?? [], processes: async () => await PerfService.IPhoneProcesses() ?? [], read: PerfService.EnergyHistoryWindow, set: PerfService.SetEnergyCapture },
   screenFilmstrip: (offset: number, count: number, selected: number) => screenService.ScreenFilmstrip(offset, count, selected),
   connectedPhones: async () => { const result = await PerfService.ConnectedPhones(); return { ...result, devices: result.devices ?? [] }; },
   startWirelessScreenCapture: (address: string) => PerfService.StartWirelessScreenCapture(address),
@@ -37,11 +43,20 @@ export const api = {
   stats: (): Promise<Stats> => PerfService.Stats(),
   analyze: (): Promise<Report> =>
     PerfService.Analyze().then((r) => ({ ...r, issues: r.issues ?? [] }) as Report),
+  openExample: () => PerfService.OpenExample(),
   clear: (): Promise<void> => PerfService.Clear(),
+  returnToLive: (): Promise<void> => PerfService.ReturnToLive(),
   setRecording: (on: boolean): Promise<void> => PerfService.SetRecording(on),
+  capturePSS: () => PerfService.CaptureAndroidMemory(),
   showMemoryWindow: () => PerfService.ShowMemoryWindow(),
   checkUpdate: () => PerfService.CheckForUpdate(),
   revealExport: (path: string): Promise<void> => PerfService.RevealExport(path),
+  availableExportData: async () => {
+    const options = await PerfService.AvailableExportData();
+    const thumbnailsOnly = options.screens && !(await screenService.ScreenFilmstrip(0, 0, -1)).available;
+    return { ...options, thumbnailsOnly };
+  },
+  exportCaptureSelected: PerfService.ExportCaptureSelected,
   exportCapture: (path: string): Promise<void> => PerfService.ExportCapture(path),
   exportUnityData: (path: string, editor: string): Promise<number> => PerfService.ExportUnityData(path, editor),
   importCapture: (path: string): Promise<number> => PerfService.ImportCapture(path),

@@ -18,7 +18,7 @@ type PhoneInventory struct {
 	Error    string      `json:"error"`
 }
 
-const phoneProbe = `getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.product.cpu.abi; getprop service.adb.tls.port; wm size; head -1 /proc/meminfo; ip -4 -o addr show dev wlan0`
+const phoneProbe = `getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.product.cpu.abi; getprop service.adb.tls.port; wm size; head -1 /proc/meminfo; ip -4 -o addr show dev wlan0; echo hardware-id=$(getprop ro.serialno)`
 
 func readPhone(d adbforward.Device, output string) PhoneInfo {
 	phone := PhoneInfo{Serial: d.Serial, Model: d.Model}
@@ -84,6 +84,9 @@ func (p *PerfService) ConnectedPhones() PhoneInventory {
 		result.Error = err.Error()
 		return result
 	}
+	// Android may expose a USB and a wireless transport for one handset.
+	// Match the hardware id, never a model name or a reused network address.
+	byID := make(map[string]int)
 	for _, d := range devices {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		out, err := run(ctx, "-s", d.Serial, "shell", phoneProbe)
@@ -92,6 +95,23 @@ func (p *PerfService) ConnectedPhones() PhoneInventory {
 			out = ""
 		}
 		phone := readPhone(d, out)
+		_, id, found := strings.Cut(out, "hardware-id=")
+		id = strings.TrimSpace(id)
+		if found && id != "" && id != "unknown" {
+			if idx, ok := byID[id]; ok {
+				prev := result.Devices[idx]
+				if phone.Serial == serial || (prev.Serial != serial && phone.Serial == id) {
+					prev, phone = phone, prev
+				}
+				// Preserve the selected transport for logging and the actual wireless port.
+				if _, e := netip.ParseAddrPort(phone.Serial); e == nil || prev.Endpoint == "" {
+					prev.Endpoint, prev.IP = phone.Endpoint, phone.IP
+				}
+				result.Devices[idx] = prev
+				continue
+			}
+			byID[id] = len(result.Devices)
+		}
 		result.Devices = append(result.Devices, phone)
 	}
 	for _, phone := range result.Devices {
@@ -103,7 +123,7 @@ func (p *PerfService) ConnectedPhones() PhoneInventory {
 			}
 			p.mu.Unlock()
 		}
-		if phone.IP != "" && (phone.Serial == serial || phone.IP == host || (host == "" && serial == "" && len(devices) == 1)) {
+		if phone.IP != "" && (phone.Serial == serial || phone.IP == host || (host == "" && serial == "" && len(result.Devices) == 1)) {
 			result.IP = phone.IP
 			result.Endpoint = phone.Endpoint
 			break

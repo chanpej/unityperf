@@ -39,9 +39,16 @@ func Stream(ctx context.Context, serial string, consume func(Shot) bool) (receiv
 	display, _ := procutil.CommandContext(sizeCtx, "adb", "-s", serial, "shell", "dumpsys", "window", "displays").Output()
 	cancelSize()
 	width, height := streamDimensions(display)
+	if wirelessSerial(serial) {
+		// Limit uncompressed RGB traffic on the same network as the Profiler.
+		width, height = max(8, (width+12)/24*8), max(8, (height+12)/24*8)
+	}
 	streamCtx, cancel := context.WithTimeout(ctx, 175*time.Second)
 	defer cancel()
-	cmd := procutil.CommandContext(streamCtx, "adb", "-s", serial, "exec-out", "screenrecord", "--output-format=frames", "--size", fmt.Sprintf("%dx%d", width, height), "--time-limit", "170", "-")
+	// exec-out merges stderr into the binary stream. Samsung's screenrecord
+	// prints a cleanup warning before its first packet, so redirect on-device.
+	command := fmt.Sprintf("exec screenrecord --output-format=frames --size %dx%d --time-limit 170 - 2>/dev/null", width, height)
+	cmd := procutil.CommandContext(streamCtx, "adb", "-s", serial, "exec-out", command)
 	output, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return false
@@ -59,10 +66,8 @@ func Stream(ctx context.Context, serial string, consume func(Shot) bool) (receiv
 		if err != nil {
 			return received
 		}
-		if !received {
-			startup.Stop()
-			received = true
-		}
+		startup.Reset(5 * time.Second)
+		received = true
 		now := time.Now()
 		if now.Sub(previous) < streamInterval {
 			continue

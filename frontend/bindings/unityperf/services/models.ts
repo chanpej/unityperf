@@ -3,6 +3,12 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as iosenergy$0 from "../internal/iosenergy/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as ioslogs$0 from "../internal/ioslogs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as memsnap$0 from "../internal/memsnap/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -11,9 +17,42 @@ import * as protocol$0 from "../internal/protocol/models.js";
 // @ts-ignore: Unused imports
 import * as upac$0 from "../internal/upac/models.js";
 
+export interface EnergyView {
+    "source": string;
+    "historyMaxMs": number;
+    "windowStartMs": number;
+    "sampleAxis": boolean;
+    "enabled": boolean;
+    "target": string;
+    "status": string;
+    "samples": number;
+    "bins": iosenergy$0.Bin[] | null;
+    "latest": iosenergy$0.Sample | null;
+}
+
 export interface ExportProgressEvent {
     "path": string;
     "percent": number;
+}
+
+export interface ExportSelection {
+    "frames": boolean;
+    "screens": boolean;
+    "snapshots": boolean;
+    "pss": boolean;
+    "energy": boolean;
+}
+
+export interface GPUTarget {
+    "serial": string;
+    "packageId": string;
+    "activity": string;
+    "debuggable": boolean;
+    "gpu": string;
+    "apiLevel": number;
+    "running": boolean;
+    "foreground": boolean;
+    "abi": string;
 }
 
 export interface HeavyProfile {
@@ -39,6 +78,19 @@ export interface HeavyThread {
     "functions": (HeavySample | null)[] | null;
 }
 
+export interface IOSLogBatch {
+    "state": string;
+    "error": string;
+    "rows": ioslogs$0.Entry[] | null;
+    "dropped": number;
+}
+
+export interface IOSReportPreview {
+    "text": string;
+    "size": number;
+    "truncated": boolean;
+}
+
 /**
  * ImportProgressEvent 是加载存档时的解析进度。
  */
@@ -48,6 +100,25 @@ export interface ImportProgressEvent {
     "total": number;
     "percent": number;
     "fileName": string;
+}
+
+export interface LogCopyResult {
+    "firstPath": string;
+    "count": number;
+}
+
+export interface LogDirectory {
+    "path": string;
+    "parent": string;
+    "entries": LogFileEntry[] | null;
+}
+
+export interface LogFileEntry {
+    "name": string;
+    "path": string;
+    "size": number;
+    "modified": number;
+    "directory": boolean;
 }
 
 export interface MemoryCaptureProgress {
@@ -61,6 +132,7 @@ export interface MemoryLibrary {
 }
 
 export interface MemoryRecord {
+    "thumbnail"?: string | null;
     "id": string;
     "session": string;
     "time": number;
@@ -90,7 +162,103 @@ export interface PlayerLog {
     "text": string;
 }
 
+export interface RenderDocAction {
+    "eventId": number;
+    "depth": number;
+    "name": string;
+    "kind": string;
+    "vertices": number;
+    "instances": number;
+}
+
+export interface RenderDocCapture {
+    "name": string;
+    "path": string;
+    "frame": number;
+    "size": number;
+    "api": string;
+    "packageId"?: string;
+    "savedAt"?: number;
+}
+
+export interface RenderDocEvent {
+    "apiEvents"?: RenderDocProperty[] | null;
+    "shaders"?: RenderDocProperty[] | null;
+    "mesh"?: RenderDocVertex[] | null;
+    "meshTopology"?: string;
+    "eventId": number;
+    "textureId": string;
+    "image": string;
+    "outputs": string[] | null;
+    "groups": RenderDocGroup[] | null;
+    "message": string;
+}
+
+export interface RenderDocGroup {
+    "name": string;
+    "rows": RenderDocProperty[] | null;
+}
+
+export interface RenderDocIndex {
+    "session": string;
+    "api": string;
+    "version": string;
+    "frame": number;
+    "defaultEvent": number;
+    "actions": RenderDocAction[] | null;
+    "textures": RenderDocTexture[] | null;
+}
+
+export interface RenderDocPaths {
+    "standard": string;
+    "meta": string;
+    "bundled"?: string;
+}
+
+export interface RenderDocProperty {
+    "name": string;
+    "value": string;
+}
+
+export interface RenderDocState {
+    "active": boolean;
+    "phase": string;
+    "message": string;
+    "serial": string;
+    "packageId": string;
+    "api": string;
+    "version": string;
+    "captures": RenderDocCapture[] | null;
+}
+
+export interface RenderDocStudioStatus {
+    "session": string;
+    "phase": string;
+    "eventId": number;
+    "path": string;
+    "panel": string;
+    "message": string;
+    "modified": boolean;
+}
+
+export interface RenderDocTexture {
+    "id": string;
+    "name": string;
+    "width": number;
+    "height": number;
+    "format": string;
+}
+
+export interface RenderDocVertex {
+    "index": number;
+    "x": number;
+    "y": number;
+    "z": number;
+    "w": number;
+}
+
 export interface ScreenFilmstrip {
+    "standaloneCount": number;
     "enabled": boolean;
     "available": boolean;
     "error": string;

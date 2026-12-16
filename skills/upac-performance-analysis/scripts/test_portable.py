@@ -75,6 +75,17 @@ class PortableTests(unittest.TestCase):
             row = json.loads(run(*detail).splitlines()[1])
             self.assertEqual((row['screenJpegBase64'], row['screenDeltaMs']), ('/9j/2Q==', 2))
 
+            # The same real PD3U stream, now with the v5 battery track.
+            energy = json.dumps({"Samples": [dict(source="android-battery", timeNS=1,
+                                 values=[3.0, 750.0, 4.0, None, None])]}).encode()
+            with capture.open('r+b') as out:
+                out.seek(4)
+                out.write(struct.pack('<HH', 5, 9))
+                out.seek(0, 2)
+                out.write(struct.pack('<I', len(energy)) + energy)
+            self.assertEqual(json.loads(run('-metadata'))['energySamples'], 1)
+            self.assertGreater(json.loads(run('-stats'))[0]['valid'], 0)
+
     def test_memory_only_metadata(self):
         tool = Path(__file__).resolve().parents[1] / 'tools/upac.exe'
         snapshot = dict(source='snap', time=1000, target='baseline', rows=[dict(name='Texture2D', bytes=1048576, count=2)])

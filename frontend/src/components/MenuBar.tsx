@@ -8,6 +8,7 @@ interface Props {
   onImport: () => void;
   onExport: () => void;
   onExportUnityData?: () => void;
+  unityDataAvailable?: boolean;
   saving?: boolean;
   onClear: () => void;
   onFrames: () => void;
@@ -17,7 +18,7 @@ interface Props {
 
 /** 主菜单栏：侧边栏功能迁入，主界面始终保持采集视图。 */
 export function MenuBar({
-  onImport, onExport, onExportUnityData, saving, onClear, onFrames, onAnalysis, checkUpdate,
+  onImport, onExport, onExportUnityData, unityDataAvailable = true, saving, onClear, onFrames, onAnalysis, checkUpdate,
 }: Props) {
   const [open, setOpen] = useState<MenuId | null>(null);
   const [update, setUpdate] = useState<UpdateProgress>();
@@ -73,7 +74,9 @@ export function MenuBar({
               保存数据 (.upac)
             </button>
             {onExportUnityData && (
-              <button type="button" className="menubar-cmd" role="menuitem" disabled={saving} onClick={() => run(onExportUnityData)}>
+              <button type="button" className="menubar-cmd" role="menuitem" disabled={saving || !unityDataAvailable}
+                title={unityDataAvailable ? undefined : '需要连续的原始录制。清空或暂停后续录的数据请保存为 UPAC。'}
+                onClick={() => run(onExportUnityData)}>
                 导出 Unity .data
               </button>
             )}

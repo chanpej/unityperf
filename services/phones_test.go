@@ -1,7 +1,9 @@
 package services
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unityperf/internal/adbforward"
 	"unityperf/internal/protocol"
@@ -45,5 +47,29 @@ func TestImportedRecordingPhoneSurvivesExportAndClearsForLegacy(t *testing.T) {
 		if got.Handshake != input.Handshake || (got.Phone == nil) != (want == nil) || (want != nil && *got.Phone != *want) {
 			t.Fatalf("metadata lost: %+v / %+v", got.Handshake, got.Phone)
 		}
+	}
+}
+
+func TestDualTransportHandset(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		p := newTestService()
+		first, second := "ABC", "10.1.2.3:36901"
+		if reverse {
+			first, second = second, first
+		}
+		p.adbRun = func(_ context.Context, args ...string) (string, error) {
+			if args[0] == "devices" {
+				return "List of devices attached\n" + first + " device model:Test\n" + second + " device model:Test\n", nil
+			}
+			if !strings.Contains(args[len(args)-1], "ro.serialno") {
+				t.Fatal(args)
+			}
+			return "Brand\nTest\n10\n29\narm64\n\n3: wlan0 inet 10.1.2.3/24 scope global\nhardware-id=ABC", nil
+		}
+		inv := p.ConnectedPhones()
+		if len(inv.Devices) != 1 || inv.Devices[0].Serial != "ABC" || inv.Endpoint != "10.1.2.3:36901" {
+			t.Fatal(inv)
+		}
+		p.ServiceShutdown()
 	}
 }

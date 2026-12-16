@@ -1,0 +1,33 @@
+.px-history {
+  display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; font-size:13px;
+}
+.px-controls,.px-controls label,.px-summary,.px-summary label { display:flex; align-items:center; gap:8px; }
+.px-controls { padding:12px 14px; flex-wrap:wrap; border-bottom:var(--line); }
+.px-controls>div { flex:1; min-width:150px; margin-right:8px; }
+.px-controls strong,.px-controls small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.px-controls small,.px-history td small,.px-summary small { color:var(--text-dim); font-size:12px; }
+.px-controls label { color:var(--text-dim); gap:5px; }
+.px-controls .input { width:78px; padding:5px 7px; }
+.px-controls .btn { min-width:110px; }
+.px-summary { padding:10px 14px; flex-wrap:wrap; color:var(--text-dim); }
+.px-summary strong { color:var(--text); }
+.px-summary small { flex-basis:100%; }
+.px-summary label { margin-left:auto; gap:4px; }
+.px-note { padding:12px 14px; color:var(--text-dim); overflow-wrap:anywhere; }
+.px-history [role=alert],.px-history [data-passed=false] { color:var(--bad); }
+.px-history [data-passed=true] { color:var(--good); }
+.px-results { flex:1; min-height:0; overflow:auto; }
+.px-results table { width:100%; border-spacing:0; text-align:left; font-size:12px; user-select:text; }
+.px-results th { position:sticky; top:0; background:var(--bg-panel); font-weight:550; }
+.px-results :is(th,td) { padding:9px 10px; border-bottom:var(--line); }
+.px-results tr:hover { background:#f9fbff; }
+.px-results td:first-child { min-width:132px; max-width:210px; overflow-wrap:anywhere; }
+.px-results td:last-child { width:82px; }
+.px-results td strong { display:inline-block; margin-right:4px; color:var(--text); }
+.px-results td small { display:block; margin-top:2px; }
+.px-value { min-width:102px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.px-value i { display:inline-block; width:12px; height:12px; vertical-align:-2px; margin-right:5px; border-radius:3px; border:1px solid #17203322; }
+.px-missing { color:var(--text-dim); }
+.px-results .detail-link { font-size:12px; white-space:nowrap; padding:4px 0; gap:3px; color:var(--accent); }
+.px-results .detail-link:hover { text-decoration:underline; }
+.px-history .px-more { display:flex; margin:12px auto; }

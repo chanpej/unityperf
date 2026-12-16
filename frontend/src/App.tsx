@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Window } from '@wailsio/runtime';
+import { FolderOpen, Pause, Play, Radio, Share, Smartphone, ChevronDown, BatteryCharging, Scan } from 'lucide-react';
+import { EnergyPanel } from './components/EnergyPanel';
+import { MemoryCaptureButton, snapshotCaptured } from './components/MemoryCaptureButton';
+import { MemoryWindow } from './components/MemoryWindow';
+import { ExportDataDialog, type ExportSelection } from './components/ExportDataDialog';
+import { FrameDebugger } from './components/FrameDebugger';
+import { RenderDocPanel } from './components/RenderDocPanel';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Events, Window } from '@wailsio/runtime';
 import { api } from './api';
 import { captureDialogs } from './lib/captureDialog';
 import { loadPackageId, savePackageId } from './lib/packageIdStorage';
 import { createWindowControls } from './lib/window';
 import { formatErrorMessage, isUserCancelled } from './lib/userCancel';
 import { initialImportProgress } from './lib/importProgress';
-import type { ImportProgressEvent, OverlayId, Stats, Status } from './types';
+import type { ImportProgressEvent, OverlayId, Status } from './types';
 import { TitleBar } from './components/TitleBar';
 import { MenuBar } from './components/MenuBar';
 import { AppDialog } from './components/AppDialog';
@@ -15,11 +22,15 @@ import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
 import { ConnectBar } from './components/ConnectBar';
 import { FrameTable } from './components/FrameTable';
 import { AnalysisView } from './components/AnalysisView';
-import { ProfilerView } from './components/ProfilerView';
+import { ProfilerView, type FrameFocus } from './components/ProfilerView';
 import { StatusBar } from './components/StatusBar';
+import { LogFiles } from './components/LogFiles';
 import { ADBLogView } from './components/ADBLogView';
+import { IOSLogView } from './components/IOSLogView';
 import { UnityLogView } from './components/UnityLogView';
 
+const sections = ['概览','多轨','内存','帧调试','功耗','日志'] as const;
+type Section = typeof sections[number] | '设备';
 const LIVE_REFRESH_MS = 200;
 const IDLE_REFRESH_MS = 500;
 
@@ -37,6 +48,7 @@ const emptyStatus: Status = {
 };
 
 const overlayTitle: Record<OverlayId, string> = {
+  frameDebugger: 'Frame Debugger',
   frames: '帧数据',
   analysis: '诊断',
   logs: 'Unity 日志',
@@ -52,7 +64,13 @@ function App() {
   const started = useRef(false);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
   const [status, setStatus] = useState<Status>(emptyStatus);
-  const [, setStats] = useState<Stats | null>(null);
+  const [loadRevision, setLoadRevision] = useState(0);
+  const [frameFocus, setFrameFocus] = useState<FrameFocus>();
+  useEffect(()=>setFrameFocus(undefined),[loadRevision]);
+  const [section, setSection] = useState<Section>('概览');
+  const [logTab, setLogTab] = useState<'unity'|'adb'|'ios'|'files'>('unity');
+  const [frameTab, setFrameTab] = useState<'unity'|'renderdoc'>('unity');
+  const [hasEnergy, setHasEnergy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [phones, setPhones] = useState<Awaited<ReturnType<typeof api.connectedPhones>>>();
   useEffect(() => {
@@ -71,6 +89,7 @@ function App() {
   const [error, setError] = useState('');
   const [importProgress, setImportProgress] = useState<ImportProgressEvent | null>(null);
   const [saveProgress, setSaveProgress] = useState<SaveProgress | null>(null);
+  const [exportOptions,setExportOptions] = useState<ExportSelection | null>(null);
   const saving = useRef(false);
   const lastRefresh = useRef(0);
   const statusRef = useRef(status);
@@ -79,9 +98,7 @@ function App() {
   statusRef.current = status;
 
   const refresh = useCallback(async () => {
-    const [st, sf] = await Promise.all([api.status(), api.stats()]);
-    setStatus(st);
-    setStats(sf);
+    setStatus(await api.status());
   }, []);
 
   useEffect(() => {
@@ -183,14 +200,18 @@ function App() {
   const getHierarchy = useCallback((index: number) => api.frameHierarchy(index), []);
   const getTimeline = useCallback((index: number, frameIndex: number) => api.frameTimeline(index, frameIndex), []);
   const recording = status.recording !== false;
-  const onToggleRecord = () => {
-    if (!status.connected) return;
-    guard(() => api.setRecording(!recording));
-  };
+  const [confirmLive, setConfirmLive] = useState(false);
   const onPause = () => {
-    if (!status.connected) return;
-    guard(() => api.setRecording(!recording));
+    if (!status.connected || busy) return;
+    if (status.sourceFile) { setConfirmLive(true); return; }
+    void guard(() => api.setRecording(!recording));
   };
+
+  const onReturnToLive = () => guard(async () => {
+    await api.returnToLive();
+    setLoadRevision(v => v + 1);
+    navigate('概览');
+  });
 
   const onImport = () => guard(async () => {
     if (saving.current) return;
@@ -200,13 +221,20 @@ function App() {
     setImportProgress(initialImportProgress(path));
     try {
       await api.importCapture(path);
+      navigate('概览');
+      setLoadRevision(current => current + 1);
     } finally {
       importing.current = false;
       setImportProgress(null);
     }
   });
-  const saveRecording = (unityData: boolean) => {
+  const saveRecording = (unityData: boolean, selection?: ExportSelection) => {
     if (saving.current || busy) return;
+    if (!unityData && !selection) {
+      void guard(async () => setExportOptions(await api.availableExportData()));
+      return;
+    }
+    setExportOptions(null);
     saving.current = true;
     void guard(async () => {
       try {
@@ -216,7 +244,7 @@ function App() {
         if (unityData && !editor) return;
         setSaveProgress({ path, percent: editor ? null : 0 });
         if (editor) await api.exportUnityData(path, editor);
-        else await api.exportCapture(path);
+        else if (selection) await api.exportCaptureSelected(path, selection);
         setSaveProgress({ path, percent: 100 });
       } catch (err) {
         setSaveProgress(null);
@@ -226,44 +254,187 @@ function App() {
       }
     });
   };
-  const onClear = () => guard(() => api.clear());
+  const onClear = () => guard(async () => { await api.clear(); setLoadRevision(v => v+1); });
   const onDeepProfiling = (on: boolean) => {
     guard(() => api.setDeepProfiling(on));
   };
   const onCallStacks = (on: boolean) => {
     guard(() => api.setCallStacks(on));
   };
+  const showExample = () => guard(async () => {
+    await api.openExample();
+    setLoadRevision(v => v+1);
+    navigate('概览');
+  });
+  const connect = (fn: () => Promise<unknown>) => guard(async () => {
+    await fn();
+    setLoadRevision(v => v+1);
+    navigate('概览');
+  });
+  const [analysisPage, setAnalysisPage] = useState<'概览'|'多轨'>('概览');
+  useEffect(() => {
+    const pages = {overview:'概览', tracks:'多轨', memory:'内存', power:'功耗', devices:'设备',
+      unity:'帧调试', renderdoc:'帧调试', logs:'日志', adb:'日志', ios:'日志', files:'日志'} as const;
+    type Control = FrameFocus & {page?:keyof typeof pages; reset?:boolean; memory?:boolean; gpu?:boolean};
+    let active = true;
+    let queue = Promise.resolve();
+    const off = Events.On('perf:control', (ev: {data:Control}) => {
+      // Preserve command order even when a second request arrives before
+      // the new capture's frame count makes it through the normal tick.
+      queue = queue.then(async()=>{
+        const next = await api.status();
+        if (!active) return;
+        setStatus(next);
+        const {page, reset, memory, gpu, index, follow, tab} = ev.data;
+        if (reset) {
+          setFrameFocus(undefined);
+          setLoadRevision(v=>v+1);
+          if (next.connected || next.reconnecting) setMode(next.transport==='autoconnect'?'mini':'app');
+        }
+        if (memory) window.dispatchEvent(new Event(snapshotCaptured));
+        if (gpu) window.dispatchEvent(new Event('unityperf-gpu-refresh'));
+        if (!page || !Object.prototype.hasOwnProperty.call(pages,page)) return;
+        const target = pages[page];
+        if (target==='概览' || target==='多轨') {
+          setAnalysisPage(target);
+          setFrameFocus({index, follow, tab});
+        }
+        if (page==='renderdoc' || page==='unity') setFrameTab(page);
+        if (page==='logs') setLogTab('unity');
+        if (page==='adb' || page==='ios' || page==='files') setLogTab(page);
+        setSection(target);
+      }).catch(reason=>{if(active)setError(formatErrorMessage(reason));});
+    });
+    return ()=>{active=false;off();};
+  },[]);
+  const navigate = (next: Section) => {
+    if (next === '概览' || next === '多轨') setAnalysisPage(next);
+    setSection(next);
+  };
+  const active = section === '概览' || section === '多轨';
+  const deviceName = status.connected ? (status.device.deviceModel || '已连接') : '设备连接';
+  const fileTitle = status.sourceFile?.split(/[\\/]/).pop();
+  const handleEnergyRead = useCallback(async (start: number, count: number, pos: number) => {
+    const view = await api.energy.read(start,count,pos);
+    setHasEnergy(view.enabled || view.samples > 0);
+    return view;
+  }, []);
+  const energyAPI = useMemo(() => ({ ...api.energy, read: handleEnergyRead }), [handleEnergyRead]);
   return (
     <div className="app">
-      <TitleBar controls={windowControls} />
+      {exportOptions && <ExportDataDialog available={exportOptions} onClose={() => setExportOptions(null)} onSave={selection => saveRecording(false,selection)} />}
+      <TitleBar controls={windowControls} title="UnityPerf">
+        <div className="title-menu">
       <MenuBar checkUpdate={api.checkUpdate}
         onImport={onImport}
         onExport={() => saveRecording(false)}
         onExportUnityData={() => saveRecording(true)}
+        unityDataAvailable={status.hasRaw === true}
         saving={busy}
         onClear={onClear}
         onFrames={() => setOverlay('frames')}
         onAnalysis={() => setOverlay('analysis')}
       />
+        </div>
+      </TitleBar>
+      <div className="workspace-head">
+        <div className="session-label">
+          <button className="tool-icon" aria-label="打开录制文件" title="打开录制文件" onClick={onImport} disabled={busy}><FolderOpen size={18}/></button>
+          <div><strong title={fileTitle || deviceName}>{fileTitle || (status.connected ? deviceName : '性能分析')}</strong>
+            <small>{fileTitle ? '离线回放' : status.connected ? recording ? '正在录制' : '已暂停' : status.reconnecting ? '等待连接' : 'Unity 2022'}</small>
+          </div>
+          {fileTitle && <button type="button" className="btn return-live" disabled={busy} onClick={onReturnToLive}
+            title={status.connected ? '退出回放并开始新的实时录制' : '退出回放并回到实时概览'}>
+            <Radio size={15} aria-hidden />回到实时
+          </button>}
+        </div>
+        <nav className="switcher main-nav" aria-label="工作区">{sections.map(name=>
+          <button key={name} aria-pressed={section===name} onClick={()=>navigate(name)}>{name}</button>)}</nav>
+        <div className="quick-actions">
+          <button className="quick-device" aria-pressed={section==='设备'} onClick={()=>setSection('设备')} title={deviceName}>
+            <Smartphone size={17}/><span>{deviceName}</span><ChevronDown size={13}/>
+          </button>
+          <button className="tool-icon record-action" title={!status.connected?'先连接设备':fileTitle?'开始新的实时录制':recording?'暂停录制':'恢复录制'}
+            disabled={busy || !status.connected} onClick={onPause} aria-label={fileTitle?'开始新的实时录制':recording?'暂停录制':'恢复录制'}>
+            {status.connected ? recording ? <Pause size={17} fill="currentColor"/> : <Play size={17}/> : <i/>}
+          </button>
+          <button title="保存 UPAC" className="tool-icon" aria-label="保存 UPAC" disabled={busy} onClick={()=>saveRecording(false)}><Share size={18}/></button>
+        </div>
+      </div>
       <div className="app-body">
         <div className="app-main">
+        {section==='设备' && <section className="workspace-page devices">
+          <div className="page-head"><h1>设备连接</h1><span>Unity 2022 Development Build</span></div>
           <ConnectBar onConnectPhoneIP={async ip => { await api.setConnectPhoneIP(ip); writeSetting('connectPhoneIP', ip); }} phones={phones} mode={mode} onModeChange={changeMode}
             status={status}
             busy={busy}
             packageId={packageId}
             onPackageIdChange={onPackageIdChange}
             onDisconnect={() => guard(() => api.disconnect())}
-            onUSB={() => guard(() => api.connectUSB('', packageId.trim()))}
-            onDirect={(host) => guard(() => api.connectDirect(host))}
+            onUSB={() => connect(() => api.connectUSB('', packageId.trim()))}
+            onDirect={(host) => connect(() => api.connectDirect(host))}
             onAutoconnect={() => guard(() => api.startAutoconnect(37100))}
             autoconnectAddresses={autoconnectAddresses}
             onClear={onClear}
-            onMemory={() => guard(api.showMemoryWindow)}
-            onADBLogs={() => setOverlay('adbLogs')}
-            onUnityLogs={() => setOverlay('logs')}
           />
-
-          <ProfilerView miniGame={mode === 'mini'}
+          <div className="connected-list">
+            <h2>在线 ADB 设备 <small>{phones?.devices.length ?? 0}</small></h2>
+            {phones?.devices.map(phone=><div key={phone.serial} className="device-line">
+              <Smartphone size={29} strokeWidth={1.55}/><div><strong>{phone.brand} {phone.model || phone.serial}</strong><small>Android {phone.android} · {phone.abi}</small></div>
+              <div><span>屏幕</span><strong>{phone.screen || '未知'}</strong></div>
+              <div><span>无线地址</span><strong>{phone.endpoint || '未知'}</strong></div>
+              <div><span>设备标识</span><strong>{phone.serial}</strong></div>
+            </div>)}
+            {!phones?.devices.length && <p>{phones?.error || '暂无在线设备。请连接已授权 USB 调试的手机，或通过局域网直连。'}</p>}
+          </div>
+        </section>}
+        {section==='内存' && <section className="workspace-page memory-page">
+          <div className="page-head"><h1>内存快照</h1>
+            {!status.sourceFile && <>
+              <button className="btn" disabled={busy} onClick={()=>guard(async()=>{
+                await api.capturePSS(); window.dispatchEvent(new Event(snapshotCaptured));
+              })}>采集 PSS</button>
+              <MemoryCaptureButton connected={status.connected} miniGame={mode==='mini'}/>
+            </>}
+          </div>
+          <MemoryWindow embedded/>
+        </section>}
+        {section==='帧调试' && <section className="workspace-page render-page">
+          <div className="page-head"><h1>帧调试</h1><div className="switcher">
+            <button aria-pressed={frameTab==='unity'} onClick={()=>setFrameTab('unity')}>Unity</button>
+            <button aria-pressed={frameTab==='renderdoc'} onClick={()=>setFrameTab('renderdoc')}>RenderDoc</button>
+          </div></div>
+          {frameTab==='renderdoc' ? <RenderDocPanel phones={phones?.devices ?? []} packageId={packageId}
+            unityBusy={status.connected || !!status.reconnecting} onDevices={()=>setSection('设备')}/>
+            : status.connected ? <FrameDebugger connected readDetail={api.renderDetail} capture={api.beginRenderDebug} setLimit={api.setRenderLimit} release={api.endRenderDebug}/>
+            : <div className="page-empty"><Scan/><h2>连接 Player 后抓取渲染帧</h2><button className="btn primary" onClick={()=>setSection('设备')}>连接设备</button></div>}
+        </section>}
+        {section==='功耗' && <section className="workspace-page power-page">
+          <div className="page-head"><h1>功耗分析</h1>
+            {status.retained>0 && <button className="btn" onClick={()=>navigate('多轨')}>对照性能帧</button>}
+          </div>
+          <EnergyPanel key={loadRevision} api={energyAPI} start={0} count={0} selected={-1} range={null}
+            onRange={()=>{}} onSelect={()=>{}} onWheel={()=>{}} replay={!!status.sourceFile} />
+          {!hasEnergy && <div className="page-empty"><BatteryCharging/><h2>{status.sourceFile?'录制中没有能耗样本':'等待功耗采样'}</h2>
+            <p>{status.sourceFile?'请选择包含能耗的 UPAC 文件。':'Android 需要无线 ADB 和电池供电，iPhone 需要 USB 连接。'}</p></div>}
+        </section>}
+        {section==='日志' && <section className="workspace-page log-page">
+          <div className="page-head"><h1>日志</h1><div className="switcher">
+            <button aria-pressed={logTab==='unity'} onClick={()=>setLogTab('unity')}>Unity 日志</button>
+            <button aria-pressed={logTab==='adb'} onClick={()=>setLogTab('adb')}>ADB 日志</button>
+            <button aria-pressed={logTab==='ios'} onClick={()=>setLogTab('ios')}>iOS 日志</button>
+            <button aria-pressed={logTab==='files'} onClick={()=>setLogTab('files')}>日志文件</button>
+          </div></div>
+          {logTab==='files' ? <LogFiles phones={phones?.devices ?? []} miniGame={mode==='mini'} packageId={packageId}/>
+            : logTab==='ios' ? <IOSLogView/>
+            : logTab==='adb' ? <ADBLogView phones={phones?.devices ?? []} read={api.adbLogTail}/>
+            : <UnityLogView fetchLogs={api.playerLogs} miniGame={status.transport==='autoconnect'}/>}
+        </section>}
+        <div className="analysis-host" hidden={!active}>
+          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} replay={!!status.sourceFile} miniGame={mode === 'mini'}
+            overview={analysisPage==='概览' ? { onExample:showExample,onImport,onAdvanced:()=>navigate('多轨'),
+              onConnect:()=>setSection('设备'),connected:status.connected,busy,replay:!!status.sourceFile } : undefined}
+            revision={status.totalFrames}
             totalCount={status.retained}
             fetchRange={fetchRange}
             getFrame={getFrame}
@@ -275,9 +446,10 @@ function App() {
             recording={recording}
             connected={status.connected}
             deepProfiling={status.deepProfiling === true}
+            deepProfilerSupported={status.deepProfilerSupported === true}
             callStacks={status.callStacks === true}
             onClear={onClear}
-            onToggleRecord={onToggleRecord}
+            onToggleRecord={onPause}
             onPause={onPause}
 
             onImport={onImport}
@@ -285,9 +457,20 @@ function App() {
             onCallStacks={onCallStacks}
           />
         </div>
+        </div>
       </div>
-      <StatusBar status={status} busy={busy} />
+      <StatusBar status={status} busy={busy} showProfilerLabel={section==='帧调试' && frameTab==='renderdoc'} />
 
+      <AppDialog title="开始新的实时录制？" open={confirmLive} onClose={()=>setConfirmLive(false)}>
+        <p>当前回放将从窗口中清除，磁盘上的录制文件不受影响。</p>
+        <div className="upac-export-actions" style={{marginTop:18}}>
+          <button className="btn" onClick={()=>setConfirmLive(false)}>取消</button>
+          <button className="btn primary" disabled={busy || !status.connected} onClick={()=>{
+            setConfirmLive(false);
+            void guard(async()=>{ await api.setRecording(true); setLoadRevision(v=>v+1); });
+          }}>开始新录制</button>
+        </div>
+      </AppDialog>
       <ErrorPopup message={error} open={error !== ''} onClose={() => setError('')} />
       <ProgressPopup key={saveProgress?.path} onReveal={api.revealExport} progress={importProgress} save={saveProgress} onClose={() => setSaveProgress(null)} />
 
@@ -295,7 +478,7 @@ function App() {
         title={overlay ? overlayTitle[overlay] : ''}
         open={overlay !== null}
         onClose={() => setOverlay(null)}
-        wide={overlay === 'frames' || overlay === 'logs' || overlay === 'adbLogs'}
+        wide={overlay === 'frames'}
       >
         {overlay === 'frames' && (
           <div className="frames-view">
@@ -305,8 +488,6 @@ function App() {
         {overlay === 'analysis' && (
           <AnalysisView analyze={api.analyze} />
         )}
-        {overlay === 'adbLogs' && <ADBLogView phones={phones?.devices ?? []} read={api.adbLogTail} />}
-        {overlay === 'logs' && <UnityLogView fetchLogs={api.playerLogs} miniGame={status.transport === 'autoconnect'} />}
       </AppDialog>
     </div>
   );

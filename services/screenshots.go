@@ -33,11 +33,12 @@ type ScreenThumbnail struct {
 }
 
 type ScreenFilmstrip struct {
-	Enabled    bool              `json:"enabled"`
-	Available  bool              `json:"available"`
-	Error      string            `json:"error"`
-	Thumbnails []ScreenThumbnail `json:"thumbnails"`
-	Selected   *ScreenThumbnail  `json:"selected"`
+	StandaloneCount int               `json:"standaloneCount"`
+	Enabled         bool              `json:"enabled"`
+	Available       bool              `json:"available"`
+	Error           string            `json:"error"`
+	Thumbnails      []ScreenThumbnail `json:"thumbnails"`
+	Selected        *ScreenThumbnail  `json:"selected"`
 }
 
 func (p *PerfService) SetScreenCapture(enabled bool) error {
@@ -91,6 +92,7 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 	ticker := time.NewTicker(1500 * time.Millisecond)
 	defer ticker.Stop()
 	tryStream := true
+	failures := 0
 	for {
 		p.mu.Lock()
 		epoch, revision := p.screen.epoch, p.screen.revision
@@ -117,10 +119,18 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 			shot, err := screenshots.Capture(captureCtx, serial)
 			cancel()
 			if err != nil {
-				p.screenCaptureError(runID, err)
-				return
+				if ctx.Err() != nil {
+					return
+				}
+				failures++
+				if failures >= 3 {
+					p.screenCaptureError(runID, err)
+					return
+				}
+			} else {
+				failures = 0
+				store(shot)
 			}
-			store(shot)
 		}
 		select {
 		case <-ctx.Done():
@@ -207,19 +217,24 @@ func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstr
 	if !result.Available {
 		return result
 	}
-	const maxThumbs = 10
-	frames := p.session.RangeFrames(offset, min(count, 2000))
-	type candidate struct {
-		thumbnail ScreenThumbnail
-		shot      screenshots.Shot
+	if p.session.Len() == 0 {
+		result.StandaloneCount = len(track.Shots)
+		if selected >= 0 && selected < len(track.Shots) {
+			shot := track.Shots[selected]
+			result.Selected = &ScreenThumbnail{Frame: selected, ID: strconv.FormatInt(shot.TimeNS, 10), Image: base64.StdEncoding.EncodeToString(shot.JPEG), CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}
+		}
+		return result
 	}
-	var candidates []candidate
+	const maxThumbs = 10
+	window := min(count, 2000)
+	frames := p.session.RangeFrames(offset, window)
+	var candidates []filmstripCandidate
 	for position, frame := range frames {
 		shot, delta, ok := track.Nearest(frame.ClockEpoch, frame.PlayerEndNS)
 		if !ok {
 			continue
 		}
-		item := candidate{ScreenThumbnail{ID: strconv.FormatInt(shot.TimeNS, 10), Frame: offset + position, DeltaMs: delta, CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}, shot}
+		item := filmstripCandidate{ScreenThumbnail{ID: strconv.FormatInt(shot.TimeNS, 10), Frame: offset + position, DeltaMs: delta, CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}, shot}
 		last := len(candidates) - 1
 		if last < 0 || candidates[last].shot.TimeNS != shot.TimeNS {
 			candidates = append(candidates, item)
@@ -227,9 +242,7 @@ func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstr
 			candidates[last] = item
 		}
 	}
-	seen := min(maxThumbs, len(candidates))
-	for index := range seen {
-		item := candidates[index*(len(candidates)-1)/max(1, seen-1)]
+	for _, item := range stableThumbnails(candidates, window, maxThumbs) {
 		item.thumbnail.Image = base64.StdEncoding.EncodeToString(item.shot.JPEG)
 		result.Thumbnails = append(result.Thumbnails, item.thumbnail)
 	}
@@ -239,6 +252,30 @@ func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstr
 		}
 	}
 	return result
+}
+
+type filmstripCandidate struct {
+	thumbnail ScreenThumbnail
+	shot      screenshots.Shot
+}
+
+// stableThumbnails 把帧窗口按固定宽度分格，每格取最早的一张截图。格宽只由窗口帧数决定
+// （2 的幂，至多约 limit 格），实时录制时窗口右移，仍在窗口内的格子保持同一张截图，
+// 缩略图不会每次刷新都换图、跳位置。candidates 须按帧序号递增。
+func stableThumbnails(candidates []filmstripCandidate, window, limit int) []filmstripCandidate {
+	cell := 1
+	for cell*limit < window {
+		cell *= 2
+	}
+	picked := make([]filmstripCandidate, 0, limit+1)
+	last := -1
+	for _, item := range candidates {
+		if index := item.thumbnail.Frame / cell; index != last {
+			last = index
+			picked = append(picked, item)
+		}
+	}
+	return picked
 }
 
 func absolute(delta int64) int64 {
