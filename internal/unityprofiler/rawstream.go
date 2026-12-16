@@ -385,6 +385,7 @@ type threadStream struct {
 	haveSeq           bool
 	desynced          bool
 	waitingForFrame   bool
+	clippedStart      bool
 	lastFrameIndex    uint32
 	lastFrameNS       int64
 	haveFrameBoundary bool
@@ -464,6 +465,7 @@ type FrameSnapshot struct {
 // 因为渲染统计（Draw Calls 等）由渲染线程上报。任一非主线程流失步只会被单独
 // 放弃，不影响逐帧指标。
 type Decoder struct {
+	replay        bool
 	header        StreamHeader
 	haveHead      bool
 	meta          *metaTables
@@ -543,6 +545,9 @@ func (d *Decoder) Feed(body []byte) error {
 	st := d.streams[chunk.ThreadID]
 	if st == nil {
 		st = &threadStream{id: chunk.ThreadID, isMeta: isMeta, isMain: !isMeta && chunk.ThreadID == d.header.MainThreadID}
+		// An older recording can retain the header and metadata but start
+		// partway through the main thread's event stream after a clear.
+		st.clippedStart = d.replay && st.isMain && chunk.Seq != 0
 		d.streams[chunk.ThreadID] = st
 	}
 	if st.desynced {
@@ -601,8 +606,15 @@ func (d *Decoder) drain(st *threadStream, decode func(*threadStream, *cursor) er
 				c.p = start
 				break
 			}
-			st.desynced = true
 			d.stats.LastError = fmt.Sprintf("%v（分块 %d，偏移 %d）", err, st.nextSeq-1, start)
+			if st.clippedStart && !st.haveFrameBoundary {
+				// Never scan arbitrary payload bytes for a frame opcode. Wait
+				// for the same chunk-aligned boundary used after a sequence gap.
+				d.waitForMainFrame(st)
+				d.stats.DiscardedMainChunks++
+				return
+			}
+			st.desynced = true
 			if st.isMain || st.isMeta {
 				d.stats.Desynced = true
 			} else {

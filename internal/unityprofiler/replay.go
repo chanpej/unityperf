@@ -104,6 +104,7 @@ func VisitFrames(chunks [][]byte, progress ReplayProgress, visit func(profilefra
 		visit(frame)
 	}
 	dec := NewDecoder(onFrame)
+	dec.replay = true
 	report(0)
 	for i, c := range chunks {
 		if IsStreamHeader(c) {
@@ -113,6 +114,7 @@ func VisitFrames(chunks [][]byte, progress ReplayProgress, visit func(profilefra
 			}
 			if epoch > 0 {
 				dec = NewDecoder(onFrame)
+				dec.replay = true
 			}
 			epoch++
 		}
