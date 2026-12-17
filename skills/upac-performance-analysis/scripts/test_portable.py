@@ -86,6 +86,25 @@ class PortableTests(unittest.TestCase):
             self.assertEqual(json.loads(run('-metadata'))['energySamples'], 1)
             self.assertGreater(json.loads(run('-stats'))[0]['valid'], 0)
 
+    def test_log_only_v6(self):
+        tool = Path(__file__).resolve().parents[1] / 'tools/upac.exe'
+        rows = [dict(id=1, level='Warning', text='启动', history=True, receivedAt=123),
+                dict(id=2, level='Exception', text='切换\nPlayer.Load()', lastFrameIndex='151', clockEpoch=1, receivedAt=125)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'logs.upac'
+            with path.open('wb') as stream:
+                stream.write(struct.pack('<4sHHHHII', b'UPAC', 6, 16, 0, 0, 0, 2) + b'{}')
+                stream.write(struct.pack('<IQ', len(rows), 3))
+                for row in rows:
+                    body = json.dumps(row).encode()
+                    stream.write(struct.pack('<I', len(body)) + body)
+            cmd = [str(tool), '-file', str(path)]
+            meta = json.loads(subprocess.check_output(cmd + ['-metadata']))
+            self.assertEqual((meta['logCount'], meta['logsDropped']), (2, 3))
+            self.assertNotIn('text', str(meta))
+            self.assertEqual([json.loads(line) for line in subprocess.check_output(cmd + ['-logs']).splitlines()], rows)
+            self.assertEqual(json.loads(subprocess.check_output(cmd + ['-logs', '-start', '1', '-count', '1'])), rows[1])
+
     def test_memory_only_metadata(self):
         tool = Path(__file__).resolve().parents[1] / 'tools/upac.exe'
         snapshot = dict(source='snap', time=1000, target='baseline', rows=[dict(name='Texture2D', bytes=1048576, count=2)])

@@ -6,6 +6,10 @@ import { isUserCancelled } from '../lib/userCancel';
 interface PlayerLog {
   id: number;
   receivedAt: number;
+  history?: boolean;
+  deviceAt?: number;
+  lastFrameIndex?: string;
+  clockEpoch?: number;
   level: string;
   text: string;
 }
@@ -25,7 +29,10 @@ function filterLevel(level: string): (typeof logLevels)[number] {
   }
 }
 
-export function UnityLogView({ fetchLogs, miniGame = false }: {
+export function UnityLogView({ fetchLogs, clearLogs, miniGame = false, replay = false, dropped = 0 }: {
+  clearLogs?: (through: number) => Promise<void>;
+  replay?: boolean;
+  dropped?: number;
   fetchLogs: (after: number) => Promise<PlayerLog[]>;
   miniGame?: boolean;
 }) {
@@ -43,24 +50,36 @@ export function UnityLogView({ fetchLogs, miniGame = false }: {
   const displayed = frozen ?? logs;
   const list = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLPreElement>(null);
-  const follow = useRef(true);
+  const follow = useRef(!replay);
   const visibleLogs = useMemo(() => {
     const query = search.trim().toLowerCase();
     return displayed.filter((log) => levels[filterLevel(log.level)] &&
       (!query || log.text.toLowerCase().includes(query)));
   }, [levels, displayed, search]);
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(visibleLogs.length / maxEntries));
+  const start = replay ? Math.min(page, pages - 1) * maxEntries : 0;
+  const pageLogs = visibleLogs.slice(start, start + maxEntries);
+  useEffect(() => { setPage(0); }, [levels, search]);
+  useEffect(() => {
+    if (replay && list.current) list.current.scrollTop = 0;
+  }, [replay, page, levels, search]);
   const selectedLog = visibleLogs.find((log) => log.id === selectedId);
 
   useEffect(() => {
     let active = true;
-    let after = clearedThrough;
+    let after = replay ? 0 : clearedThrough;
     let timer: number;
     const refresh = async () => {
       try {
         const incoming = await fetchLogs(after);
-        const batch = incoming.filter(log => log.id > clearedThrough);
         if (!active) return;
         setReadError(false);
+        if (replay) {
+          setLogs(incoming);
+          return;
+        }
+        const batch = incoming.filter(log => log.id > clearedThrough);
         if (batch.length > 0) {
           after = batch[batch.length - 1].id;
           setLogs((previous) => [...previous, ...batch].slice(-maxEntries));
@@ -68,7 +87,7 @@ export function UnityLogView({ fetchLogs, miniGame = false }: {
       } catch {
         if (active) setReadError(true);
       } finally {
-        if (active) timer = window.setTimeout(refresh, 500);
+        if (active && !replay) timer = window.setTimeout(refresh, 500);
       }
     };
     void refresh();
@@ -76,18 +95,18 @@ export function UnityLogView({ fetchLogs, miniGame = false }: {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [fetchLogs]);
+  }, [fetchLogs, replay]);
 
   useEffect(() => {
-    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [visibleLogs, previewLines, showTimestamp]);
+    if (!replay && follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [visibleLogs, previewLines, showTimestamp, replay]);
 
   useEffect(() => {
     if (detail.current) detail.current.scrollTop = 0;
   }, [selectedLog]);
 
   function toggleRow(log: PlayerLog, range: boolean) {
-    if (!frozen) freeze(logs);
+    if (!replay && !frozen) freeze(logs);
     const start = visibleLogs.findIndex(item => item.id === anchor.current);
     const end = visibleLogs.indexOf(log);
     const group = range && start >= 0 ? visibleLogs.slice(Math.min(start,end), Math.max(start,end)+1) : [log];
@@ -134,12 +153,27 @@ export function UnityLogView({ fetchLogs, miniGame = false }: {
         </select>
       </div>
       <div className="unity-log-filters">
+        {replay ? <>
+          <span>录制日志 · {visibleLogs.length} 条</span>
+          {pages > 1 && <>
+            <button className="btn" disabled={page === 0} onClick={() => setPage(page-1)}>上一页</button>
+            <span>{page+1} / {pages}</span>
+            <button className="btn" disabled={page >= pages-1} onClick={() => setPage(page+1)}>下一页</button>
+          </>}
+        </> : <>
         <button className="btn" onClick={() => {freeze(frozen ? null : logs); setPicked(new Set()); anchor.current=null;}}>{frozen ? '继续刷新' : '暂停刷新'}</button>
-        <button className="btn" disabled={!logs.length && !frozen?.length} onClick={() => {
-          clearedThrough = Math.max(clearedThrough, logs[logs.length - 1]?.id ?? 0);
-          setLogs([]); freeze(frozen ? [] : null); setPicked(new Set()); setSelectedId(null);
+        <button className="btn" title="同时清空本次录制中截至当前显示位置的 Unity 日志" disabled={!displayed.length} onClick={async () => {
+          const through = displayed[displayed.length - 1]?.id ?? 0;
+          if (clearLogs) {
+            try { await clearLogs(through); }
+            catch (error) { setNotice(String(error)); return; }
+          }
+          clearedThrough = Math.max(clearedThrough, through);
+          setLogs(current => current.filter(log => log.id > through)); freeze(frozen ? [] : null); setPicked(new Set()); setSelectedId(null);
           anchor.current = null; setNotice('已清空 Unity 日志');
         }}>清空日志</button>
+        </>}
+        {dropped > 0 && <small className="dim">超出容量，{dropped} 条未保留</small>}
         <button className="btn" disabled={!visibleLogs.length} onClick={async () => setNotice(await copyText(formatLogs(visibleLogs)) ? '已复制筛选结果' : '复制失败')}>复制结果</button>
         <button className="btn" disabled={!visibleLogs.length} onClick={() => exportLogs(false)}>导出 TXT</button>
         <button className="btn" disabled={!picked.size} onClick={() => exportLogs(true)}>导出选中 ({picked.size})</button>
@@ -149,25 +183,27 @@ export function UnityLogView({ fetchLogs, miniGame = false }: {
         const element = event.currentTarget;
         follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
       }}>
-        {readError && <p role="status">读取 Unity 日志失败，正在重试。</p>}
+        {readError && <p role="status">{replay ? '读取录制日志失败。' : '读取 Unity 日志失败，正在重试。'}</p>}
         {!readError && displayed.length === 0 && (
-          <p className="dim">{miniGame
+          <p className="dim">{replay ? '这份录制没有 Unity 日志。' : miniGame
             ? '等待小游戏输出 Unity 日志。'
             : '等待 Unity Player 输出日志。'}</p>
         )}
         {displayed.length > 0 && visibleLogs.length === 0 && (
           <p className="dim">没有符合当前筛选条件的日志。</p>
         )}
-        {visibleLogs.map((log, index) => (
+        {pageLogs.map((log, index) => (
           <div className="adb-log-row" key={log.id} data-picked={picked.has(log.id)}>
-          <input type="checkbox" aria-label={`选择第 ${index+1} 条日志`} title="勾选时暂停刷新，Shift 连选" checked={picked.has(log.id)} onChange={e=>toggleRow(log,(e.nativeEvent as MouseEvent).shiftKey)} />
+          <input type="checkbox" aria-label={`选择第 ${start+index+1} 条日志`} title="Shift 连选" checked={picked.has(log.id)} onChange={e=>toggleRow(log,(e.nativeEvent as MouseEvent).shiftKey)} />
           <button type="button" className="unity-log-entry" data-level={log.level}
             aria-pressed={log.id === selectedId} onClick={() => {
               follow.current = false;
               setSelectedId(log.id);
             }}>
             <span className="unity-log-meta">
-              {showTimestamp && <time className="dim">{new Date(log.receivedAt).toLocaleTimeString()}</time>}
+              {showTimestamp && <time className="dim" title={'主机接收时间 ' + new Date(log.receivedAt).toISOString()}>{new Date(log.deviceAt || log.receivedAt).toLocaleTimeString()}</time>}
+              {log.history && <span className="dim" title="连接时读到的历史日志，不参与帧定位">历史</span>}
+              {log.lastFrameIndex && <span className="dim" title={'接收时最近解码的帧，仅供参考 · 时钟段 ' + (log.clockEpoch ?? 0)}>≈#{log.lastFrameIndex}</span>}
               <span className="unity-log-level">{log.level}</span>
             </span>
             <span className="unity-log-preview" style={{ WebkitLineClamp: previewLines }}>

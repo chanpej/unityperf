@@ -15,12 +15,12 @@ describe('AppDialog', () => {
 
   it('打开时展示标题与内容', () => {
     render(
-      <AppDialog title="诊断" open onClose={vi.fn()}>
-        <p>报告</p>
+      <AppDialog title="帧数据" open onClose={vi.fn()}>
+        <p>帧列表</p>
       </AppDialog>,
     );
-    expect(screen.getByRole('dialog', { name: '诊断' })).toBeInTheDocument();
-    expect(screen.getByText('报告')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '帧数据' })).toBeInTheDocument();
+    expect(screen.getByText('帧列表')).toBeInTheDocument();
   });
 
   it('点击关闭按钮触发 onClose', async () => {

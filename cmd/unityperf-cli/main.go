@@ -27,7 +27,7 @@ const usage = `unityperf-cli  ·  UnityPerf automation v1
   unityperf-cli --pid auto --read-only stats
   unityperf-cli --pid <PID> view --page tracks --index 150 --tab timeline
   unityperf-cli --example slowest --limit 5
-  unityperf-cli --file <capture.upac> analyze
+  unityperf-cli --file <capture.upac> stats
   unityperf-cli --rdc <frame.rdc> rdc-event
   unityperf-cli [--pid <PID> | --example | --file PATH | --rdc PATH] stdio
   unityperf-cli [--pid <PID>] mcp

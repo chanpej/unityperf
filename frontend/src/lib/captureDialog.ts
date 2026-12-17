@@ -24,22 +24,30 @@ async function ignoreCancel<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
 
 export interface CaptureDialogs {
   open(): Promise<string>;
-  save(extension?: 'upac' | 'data'): Promise<string>;
+  save(extension?: 'upac' | 'data', suggestedName?: string): Promise<string>;
+  pickExportFolder(): Promise<string>;
   pickEditor(): Promise<string>;
 }
 
 export const captureDialogs: CaptureDialogs = {
-  async save(extension = 'upac') {
+  async save(extension = 'upac', suggestedName) {
     const path = await ignoreCancel(
       () => Dialogs.SaveFile({
         Title: '保存 Profiler 数据',
-        Filename: `profiler-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`,
+        Filename: suggestedName ?? `profiler-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`,
         Filters: extension === 'data' ? [IMPORT_FILTERS[2]] : EXPORT_FILTERS,
         CanCreateDirectories: true,
       }),
       '',
     );
     return asPath(path);
+  },
+  async pickExportFolder() {
+    return asPath(await ignoreCancel(() => Dialogs.OpenFile({
+      Title: '选择 UPAC 导出文件夹',
+      CanChooseFiles: false, CanChooseDirectories: true, CanCreateDirectories: true,
+      AllowsMultipleSelection: false, ButtonText: '选择文件夹',
+    }), ''));
   },
   async pickEditor() {
     return asPath(await ignoreCancel(() => Dialogs.OpenFile({

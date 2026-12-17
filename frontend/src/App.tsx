@@ -2,7 +2,7 @@ import { FolderOpen, Pause, Play, Radio, Share, Smartphone, ChevronDown, Battery
 import { EnergyPanel } from './components/EnergyPanel';
 import { MemoryCaptureButton, snapshotCaptured } from './components/MemoryCaptureButton';
 import { MemoryWindow } from './components/MemoryWindow';
-import { ExportDataDialog, type ExportSelection } from './components/ExportDataDialog';
+import { ExportDataDialog, type ExportPlan } from './components/ExportDataDialog';
 import { FrameDebugger } from './components/FrameDebugger';
 import { RenderDocPanel } from './components/RenderDocPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +13,7 @@ import { loadPackageId, savePackageId } from './lib/packageIdStorage';
 import { createWindowControls } from './lib/window';
 import { formatErrorMessage, isUserCancelled } from './lib/userCancel';
 import { initialImportProgress } from './lib/importProgress';
-import type { ImportProgressEvent, OverlayId, Status } from './types';
+import type { ImportProgressEvent, Status } from './types';
 import { TitleBar } from './components/TitleBar';
 import { MenuBar } from './components/MenuBar';
 import { AppDialog } from './components/AppDialog';
@@ -21,7 +21,6 @@ import { ErrorPopup } from './components/ErrorPopup';
 import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
 import { ConnectBar } from './components/ConnectBar';
 import { FrameTable } from './components/FrameTable';
-import { AnalysisView } from './components/AnalysisView';
 import { ProfilerView, type FrameFocus } from './components/ProfilerView';
 import { StatusBar } from './components/StatusBar';
 import { LogFiles } from './components/LogFiles';
@@ -47,14 +46,6 @@ const emptyStatus: Status = {
   callStacks: false,
 };
 
-const overlayTitle: Record<OverlayId, string> = {
-  frameDebugger: 'Frame Debugger',
-  frames: '帧数据',
-  analysis: '诊断',
-  logs: 'Unity 日志',
-  adbLogs: 'ADB 日志',
-};
-
 const windowControls = createWindowControls(Window as unknown as import('./lib/window').WindowAPI);
 
 import { loadMode, readSetting, writeSetting, type ConnectionMode } from './lib/connectionPreferences';
@@ -62,7 +53,7 @@ import { loadMode, readSetting, writeSetting, type ConnectionMode } from './lib/
 function App() {
   const [mode, setMode] = useState(loadMode);
   const started = useRef(false);
-  const [overlay, setOverlay] = useState<OverlayId | null>(null);
+  const [framesOpen, setFramesOpen] = useState(false);
   const [status, setStatus] = useState<Status>(emptyStatus);
   const [loadRevision, setLoadRevision] = useState(0);
   const [frameFocus, setFrameFocus] = useState<FrameFocus>();
@@ -89,7 +80,7 @@ function App() {
   const [error, setError] = useState('');
   const [importProgress, setImportProgress] = useState<ImportProgressEvent | null>(null);
   const [saveProgress, setSaveProgress] = useState<SaveProgress | null>(null);
-  const [exportOptions,setExportOptions] = useState<ExportSelection | null>(null);
+  const [exportOptions,setExportOptions] = useState<Awaited<ReturnType<typeof api.exportInfo>> | null>(null);
   const saving = useRef(false);
   const lastRefresh = useRef(0);
   const statusRef = useRef(status);
@@ -220,32 +211,50 @@ function App() {
     importing.current = true;
     setImportProgress(initialImportProgress(path));
     try {
-      await api.importCapture(path);
-      navigate('概览');
+      const count = await api.importCapture(path);
+      const tracks = count ? undefined : (await api.exportInfo()).available;
+      if (tracks?.snapshots || tracks?.pss) {
+        navigate('内存');
+      } else if (tracks?.energy) {
+        navigate('功耗');
+      } else if (tracks?.logs) {
+        setLogTab('unity');
+        navigate('日志');
+      } else if (tracks?.screens) {
+        navigate('多轨');
+      } else {
+        navigate('概览');
+      }
       setLoadRevision(current => current + 1);
     } finally {
       importing.current = false;
       setImportProgress(null);
     }
   });
-  const saveRecording = (unityData: boolean, selection?: ExportSelection) => {
+  const saveRecording = (unityData: boolean, plan?: ExportPlan) => {
     if (saving.current || busy) return;
-    if (!unityData && !selection) {
-      void guard(async () => setExportOptions(await api.availableExportData()));
+    if (!unityData && !plan) {
+      void guard(async () => setExportOptions(await api.exportInfo()));
       return;
     }
-    setExportOptions(null);
     saving.current = true;
     void guard(async () => {
       try {
-        const path = await captureDialogs.save(unityData ? 'data' : 'upac');
+        const path = plan?.split ? await captureDialogs.pickExportFolder()
+          : await captureDialogs.save(unityData ? 'data' : 'upac', plan?.files[0]);
         if (!path) return;
+        setExportOptions(null);
         const editor = unityData ? await captureDialogs.pickEditor() : undefined;
         if (unityData && !editor) return;
-        setSaveProgress({ path, percent: editor ? null : 0 });
-        if (editor) await api.exportUnityData(path, editor);
-        else if (selection) await api.exportCaptureSelected(path, selection);
-        setSaveProgress({ path, percent: 100 });
+        setSaveProgress({ path, percent: editor ? null : 0, count: plan?.files.length });
+        if (editor) {
+          await api.exportUnityData(path, editor);
+          setSaveProgress({ path, percent: 100 });
+        } else if (plan && exportOptions) {
+          const result = await api.exportUPAC(path, plan.selection, plan.split, exportOptions.stamp, exportOptions.revision, plan.splitNames);
+          const paths = result.paths ?? [];
+          setSaveProgress({ path: paths[0] ?? path, percent: 100, paths });
+        }
       } catch (err) {
         setSaveProgress(null);
         throw err;
@@ -322,7 +331,7 @@ function App() {
   const energyAPI = useMemo(() => ({ ...api.energy, read: handleEnergyRead }), [handleEnergyRead]);
   return (
     <div className="app">
-      {exportOptions && <ExportDataDialog available={exportOptions} onClose={() => setExportOptions(null)} onSave={selection => saveRecording(false,selection)} />}
+      {exportOptions && <ExportDataDialog info={exportOptions} onClose={() => setExportOptions(null)} onSave={plan => saveRecording(false,plan)} />}
       <TitleBar controls={windowControls} title="UnityPerf">
         <div className="title-menu">
       <MenuBar checkUpdate={api.checkUpdate}
@@ -332,8 +341,7 @@ function App() {
         unityDataAvailable={status.hasRaw === true}
         saving={busy}
         onClear={onClear}
-        onFrames={() => setOverlay('frames')}
-        onAnalysis={() => setOverlay('analysis')}
+        onFrames={() => setFramesOpen(true)}
       />
         </div>
       </TitleBar>
@@ -428,7 +436,8 @@ function App() {
           {logTab==='files' ? <LogFiles phones={phones?.devices ?? []} miniGame={mode==='mini'} packageId={packageId}/>
             : logTab==='ios' ? <IOSLogView/>
             : logTab==='adb' ? <ADBLogView phones={phones?.devices ?? []} read={api.adbLogTail}/>
-            : <UnityLogView fetchLogs={api.playerLogs} miniGame={status.transport==='autoconnect'}/>}
+            : <UnityLogView key={loadRevision} fetchLogs={api.playerLogs} clearLogs={api.clearPlayerLogs}
+                replay={!!status.sourceFile} dropped={status.logsDropped} miniGame={status.transport==='autoconnect'}/>}
         </section>}
         <div className="analysis-host" hidden={!active}>
           <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} replay={!!status.sourceFile} miniGame={mode === 'mini'}
@@ -474,20 +483,10 @@ function App() {
       <ErrorPopup message={error} open={error !== ''} onClose={() => setError('')} />
       <ProgressPopup key={saveProgress?.path} onReveal={api.revealExport} progress={importProgress} save={saveProgress} onClose={() => setSaveProgress(null)} />
 
-      <AppDialog
-        title={overlay ? overlayTitle[overlay] : ''}
-        open={overlay !== null}
-        onClose={() => setOverlay(null)}
-        wide={overlay === 'frames'}
-      >
-        {overlay === 'frames' && (
-          <div className="frames-view">
-            <FrameTable totalCount={status.retained} fetchRange={fetchRange} />
-          </div>
-        )}
-        {overlay === 'analysis' && (
-          <AnalysisView analyze={api.analyze} />
-        )}
+      <AppDialog title="帧数据" open={framesOpen} onClose={() => setFramesOpen(false)} wide>
+        <div className="frames-view">
+          <FrameTable totalCount={status.retained} fetchRange={fetchRange} />
+        </div>
       </AppDialog>
     </div>
   );

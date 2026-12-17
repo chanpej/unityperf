@@ -12,13 +12,12 @@ interface Props {
   saving?: boolean;
   onClear: () => void;
   onFrames: () => void;
-  onAnalysis: () => void;
   checkUpdate?: () => Promise<string>;
 }
 
 /** 主菜单栏：侧边栏功能迁入，主界面始终保持采集视图。 */
 export function MenuBar({
-  onImport, onExport, onExportUnityData, unityDataAvailable = true, saving, onClear, onFrames, onAnalysis, checkUpdate,
+  onImport, onExport, onExportUnityData, unityDataAvailable = true, saving, onClear, onFrames, checkUpdate,
 }: Props) {
   const [open, setOpen] = useState<MenuId | null>(null);
   const [update, setUpdate] = useState<UpdateProgress>();
@@ -107,16 +106,7 @@ export function MenuBar({
           </div>
         )}
       </div>
-      <button
-        type="button"
-        className="menubar-btn"
-        role="menuitem"
-        onClick={() => run(onAnalysis)}
-        onMouseEnter={() => { if (open) setOpen(null); }}
-      >
-        诊断
-      </button>
-      {checkUpdate && <button type="button" role="menuitem" className="menubar-btn" disabled={update?.state === 'checking'} onClick={async () => {
+      {checkUpdate && <button type="button" role="menuitem" className="menubar-btn" disabled={update?.state === 'checking'} onMouseEnter={() => setOpen(null)} onClick={async () => {
         setOpen(null); setUpdate({ state: 'checking' });
         try { setUpdate({ state: 'success', message: await checkUpdate() }); }
         catch (error) { setUpdate({ state: 'error', message: String(error) }); }

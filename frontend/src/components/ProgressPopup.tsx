@@ -6,6 +6,8 @@ import type { ImportProgressEvent } from '../types';
 export interface SaveProgress {
   path: string;
   percent: number | null;
+  paths?: string[];
+  count?: number;
 }
 
 export type UpdateProgress = { state: 'checking' | 'success' | 'error'; message?: string };
@@ -26,7 +28,7 @@ export function ProgressPopup({ progress, save, update, onClose, onReveal }: Pro
   const title = update ? ({ checking: '正在检查并更新…', success: '检查更新完成', error: '更新失败' }[update.state]) : complete ? '保存完成' : save
     ? (percent === null ? 'Unity 正在导出 .data…' : '正在保存存档…')
     : (progress ? importProgressLabel(progress) : '');
-  const fileName = save ? fileBaseName(save.path) : progress?.fileName;
+  const fileName = save ? (save.count && save.count > 1 ? `正在导出 ${save.count} 个 UPAC 文件` : fileBaseName(save.path)) : progress?.fileName;
 
   return (
     <div className="progress-popup-backdrop" data-testid="progress-popup-backdrop">
@@ -44,7 +46,10 @@ export function ProgressPopup({ progress, save, update, onClose, onReveal }: Pro
         <div className="progress-popup-body">
           {complete ? (
             <>
-              <p className="progress-popup-path" role={update?.state === 'error' ? 'alert' : 'status'}>{update?.message ?? save?.path}</p>
+              {save?.paths && save.paths.length > 1 ? <>
+                <p className="progress-popup-path" role="status">已导出 {save.paths.length} 个文件到 {save.path.slice(0, -fileBaseName(save.path).length)}</p>
+                <ul className="upac-saved-files">{save.paths.map(path => <li key={path}>{fileBaseName(path)}</li>)}</ul>
+              </> : <p className="progress-popup-path" role={update?.state === 'error' ? 'alert' : 'status'}>{update?.message ?? save?.path}</p>}
               <div className="progress-popup-actions">
                 {save && onReveal && <button type="button" className="btn" onClick={async () => {
                   setRevealError('');

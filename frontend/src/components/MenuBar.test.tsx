@@ -10,7 +10,6 @@ function renderBar(over: Partial<Parameters<typeof MenuBar>[0]> = {}) {
       onExport={vi.fn()}
       onClear={vi.fn()}
       onFrames={vi.fn()}
-      onAnalysis={vi.fn()}
       {...over}
     />,
   );
@@ -24,13 +23,10 @@ describe('MenuBar', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: '导出 Unity .data' }));
     expect(onExportUnityData).toHaveBeenCalledOnce();
   });
-  it('展示文件、视图和诊断入口', () => {
-    renderBar();
+  it('主菜单只展示文件、视图和检查更新', () => {
+    renderBar({ checkUpdate: vi.fn() });
     expect(screen.getByTestId('menubar')).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: '文件' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: '视图' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: '诊断' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Agent Log' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['文件', '视图', '检查更新']);
   });
 
   it('文件菜单触发加载 / 保存 / 清空', async () => {
@@ -67,11 +63,12 @@ describe('MenuBar', () => {
     expect(screen.queryByRole('menuitem', { name: /Agent 面板/ })).not.toBeInTheDocument();
   });
 
-  it('诊断入口触发对应操作', async () => {
-    const onAnalysis = vi.fn();
-    renderBar({ onAnalysis });
-    await userEvent.click(screen.getByRole('menuitem', { name: '诊断' }));
-    expect(onAnalysis).toHaveBeenCalledOnce();
+  it('移到检查更新时收起视图菜单', async () => {
+    renderBar({ checkUpdate: vi.fn() });
+    await userEvent.click(screen.getByRole('menuitem', { name: '视图' }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await userEvent.hover(screen.getByRole('menuitem', { name: '检查更新' }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });
 

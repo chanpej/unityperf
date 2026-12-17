@@ -26,7 +26,6 @@ export type {
     MemorySample,
     PhoneInfo,
     PhoneInventory,
-    PlayerLog,
     RenderDocAction,
     RenderDocCapture,
     RenderDocEvent,
@@ -41,5 +40,7 @@ export type {
     ScreenFilmstrip,
     ScreenThumbnail,
     Status,
-    TickEvent
+    TickEvent,
+    UPACExportInfo,
+    UPACExportResult
 } from "./models.js";

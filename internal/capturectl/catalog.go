@@ -55,9 +55,8 @@ var Catalog = []Command{
 	cmd("example", "空会话中加载 240 帧内置示例", "session", ""),
 	cmd("open", "载入 .upac、.uppc 或 .data，替换已有数据时需 confirm", "session", "path!:path confirm:bool"),
 	cmd("export-options", "列出可导出的录制内容", "read", ""),
-	cmd("export", "保存新 UPAC，默认所有可用轨道，可按逗号指定 frames,screens,snapshots,pss,energy", "file", "path!:path include:string"),
+	cmd("export", "保存新 UPAC，split=true 时 path 指定目录，按轨道独立保存。默认所有可用轨道，可按逗号指定 frames,screens,snapshots,pss,energy,logs，日志可能包含敏感信息", "file", "path!:path include:string split:bool"),
 	cmd("stats", "FPS、CPU 分位数、GC 和内存等汇总", "read", ""),
-	cmd("analyze", "规则诊断，返回严重程度、规则与可疑帧号", "read", ""),
 	cmd("frames", "读取帧摘要，offset 从 0 开始，limit 默认 60，最多 2000", "read", "offset:int limit:int"),
 	cmd("latest", "最近的帧摘要，limit 默认 1", "read", "limit:int"),
 	cmd("slowest", "按 CPU 耗时降序找慢帧，返回可用于 frame 的 index", "read", "limit:int"),
@@ -85,7 +84,7 @@ var Catalog = []Command{
 	cmd("energy-stop", "停止能耗采集，保留记录", "session", ""),
 	cmd("energy", "读取按帧对齐的能耗或独立 30 秒窗口，position 单位毫秒，省略为最新", "read", "offset:int limit:int position:int"),
 	cmd("energy-status", "最近的能耗值和样本数，不含分箱", "read", ""),
-	cmd("player-logs", "Unity 日志，after 为上次返回的日志 ID", "read", "after:int"),
+	cmd("player-logs", "读取实时或录制中的 Unity 日志，after 为上次返回的日志 ID，limit 可限制条数", "read", "after:int limit:int"),
 	cmd("adb-logs", "Android logcat，limit 可取 200、500、2000 或 5000", "read", "serial!:string buffer:default|main|system|crash|events|all limit:int"),
 	cmd("log-files", "浏览 Android 日志，location 填包名或自定义目录", "read", "serial!:string source!:app|wechat|mini|folder location:string"),
 	cmd("log-preview", "预览 Android 文本文件末尾 64 KiB", "read", "serial!:string remote!:string"),
@@ -112,8 +111,12 @@ var Catalog = []Command{
 type Args map[string]any
 
 func ReadOnlyCatalog() []Command {
-	list:=make([]Command,0,len(Catalog))
-	for _,c:=range Catalog{if c.Effect=="read"{list=append(list,c)}}
+	list := make([]Command, 0, len(Catalog))
+	for _, c := range Catalog {
+		if c.Effect == "read" {
+			list = append(list, c)
+		}
+	}
 	return list
 }
 

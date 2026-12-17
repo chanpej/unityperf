@@ -12,6 +12,8 @@ func TestUnityBinaryLogPreservesStackAndRecordBoundaries(t *testing.T) {
 	write := func(headerSize int, priority byte, tag, text string) {
 		payload := append([]byte{priority}, []byte(tag+"\x00"+text+"\x00")...)
 		header := make([]byte, headerSize)
+		binary.LittleEndian.PutUint32(header[12:], 1700000000)
+		binary.LittleEndian.PutUint32(header[16:], 456789000)
 		binary.LittleEndian.PutUint16(header, uint16(len(payload)))
 		if headerSize != 20 {
 			binary.LittleEndian.PutUint16(header[2:], uint16(headerSize))
@@ -23,6 +25,10 @@ func TestUnityBinaryLogPreservesStackAndRecordBoundaries(t *testing.T) {
 	write(28, 6, "Unity", text)
 	write(24, 5, "Other", "ignored")
 	write(20, 5, "Unity", "next warning")
+	var times []int64
+	if err := readTimedUnityLogs(bytes.NewReader(stream.Bytes()), func(_, _ string, ms int64) { times = append(times, ms) }); err != nil || len(times) != 2 || times[0] != 1700000000456 || times[1] != times[0] {
+		t.Fatalf("invalid device times %v: %v", times, err)
+	}
 	var got [][2]string
 	err := readUnityLogRecords(bytes.NewReader(stream.Bytes()), func(level, text string) { got = append(got, [2]string{level, text}) })
 	if err != nil || len(got) != 2 || got[0] != ([2]string{"Error", text}) || got[1] != ([2]string{"Warning", "next warning"}) {

@@ -36,6 +36,7 @@ export interface ExportProgressEvent {
 }
 
 export interface ExportSelection {
+    "logs": boolean;
     "frames": boolean;
     "screens": boolean;
     "snapshots": boolean;
@@ -153,13 +154,6 @@ export interface PhoneInventory {
     "ip": string;
     "endpoint": string;
     "error": string;
-}
-
-export interface PlayerLog {
-    "id": number;
-    "receivedAt": number;
-    "level": string;
-    "text": string;
 }
 
 export interface RenderDocAction {
@@ -333,6 +327,8 @@ export interface Status {
      * HasRaw 表示会话里有可导出的原始 Profiler 数据流。
      */
     "hasRaw": boolean;
+    "logCount": number;
+    "logsDropped": number;
 }
 
 /**
@@ -345,4 +341,24 @@ export interface TickEvent {
     "retained": number;
     "connected": boolean;
     "recording": boolean;
+}
+
+export interface UPACExportInfo {
+    "available": ExportSelection;
+    "frameCount": number;
+    "screens": number;
+    "thumbnails": number;
+    "snapshots": number;
+    "pss": number;
+    "energyMs": number;
+    "energySamples": number;
+    "logCount": number;
+    "logsDropped": number;
+    "stamp": string;
+    "revision": string;
+}
+
+export interface UPACExportResult {
+    "paths": string[] | null;
+    "sessionId": string;
 }

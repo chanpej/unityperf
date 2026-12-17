@@ -54,11 +54,14 @@ type PhoneInfo struct {
 // archiveMetadata keeps handshake keys at the root for existing UPAC v2 readers.
 type archiveMetadata struct {
 	protocol.Handshake
-	Phone *PhoneInfo `json:"phone,omitempty"`
-	Notes []string   `json:"notes,omitempty"`
+	SessionID string     `json:"sessionId,omitempty"`
+	Phone     *PhoneInfo `json:"phone,omitempty"`
+	Notes     []string   `json:"notes,omitempty"`
 }
 
 type File struct {
+	SessionID string
+	Logs      LogTrack
 	Energy    iosenergy.Track
 	Frames    []profileframe.Frame
 	Notes     []string
@@ -113,7 +116,7 @@ func SaveFile(path string, file File) error {
 }
 
 func SaveFileWithProgress(path string, file File, progress func(done, total int)) error {
-	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.Screen.Shots) == 0 {
+	if file.empty() {
 		return ErrNoRawData
 	}
 	out, err := os.CreateTemp(filepath.Dir(path), ".upac-*.tmp")
@@ -136,8 +139,12 @@ func Encode(w io.Writer, file File) error {
 	return encode(w, file, nil)
 }
 
+func (file File) empty() bool {
+	return len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.Screen.Shots) == 0 && len(file.Logs.Entries) == 0
+}
+
 func encode(w io.Writer, file File, progress func(done, total int)) error {
-	if len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.Screen.Shots) == 0 {
+	if file.empty() {
 		return ErrNoRawData
 	}
 	if len(file.Raw) > maxChunks {
@@ -146,7 +153,7 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	if err := validateDictionary(file.Raw); err != nil {
 		return err
 	}
-	metadata, err := json.Marshal(archiveMetadata{Handshake: file.Handshake, Phone: file.Phone, Notes: file.Notes})
+	metadata, err := json.Marshal(archiveMetadata{Handshake: file.Handshake, SessionID: file.SessionID, Phone: file.Phone, Notes: file.Notes})
 	if err != nil {
 		return fmt.Errorf("编码握手信息失败：%w", err)
 	}
@@ -165,20 +172,19 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	if len(file.Frames) > 0 && len(file.Raw) > 0 {
 		return errors.New("archive cannot contain both raw and decoded frames")
 	}
-	version := Version
 	if len(file.Memory) > 0 {
-		version = memoryVersion
 		flags |= memoryFlag
 	}
 	if len(file.Frames) > 0 {
-		version = framesVersion
 		flags |= framesFlag
 	}
 	if len(file.Energy.Samples) > 0 {
-		version = energyVersion
 		flags |= energyFlag
 	}
-	if err := (header{Magic: Magic, Version: version, Flags: flags, ChunkCount: uint32(len(file.Raw)), MetaLen: uint32(len(metadata))}).writeTo(w); err != nil {
+	if len(file.Logs.Entries) > 0 {
+		flags |= logFlag
+	}
+	if err := (header{Magic: Magic, Version: versionForFlags(flags), Flags: flags, ChunkCount: uint32(len(file.Raw)), MetaLen: uint32(len(metadata))}).writeTo(w); err != nil {
 		return err
 	}
 	if err := writeAll(w, metadata); err != nil {
@@ -226,7 +232,12 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 		}
 	}
 	if flags&energyFlag != 0 {
-		return writeEnergy(w, file.Energy)
+		if err := writeEnergy(w, file.Energy); err != nil {
+			return err
+		}
+	}
+	if flags&logFlag != 0 {
+		return writeLogs(w, file.Logs)
 	}
 	return nil
 }
@@ -241,6 +252,21 @@ func LoadFile(path string) (File, error) {
 	return Decode(in)
 }
 
+func versionForFlags(flags uint16) uint16 {
+	switch {
+	case flags&logFlag != 0:
+		return logVersion
+	case flags&energyFlag != 0:
+		return energyVersion
+	case flags&framesFlag != 0:
+		return framesVersion
+	case flags&memoryFlag != 0:
+		return memoryVersion
+	default:
+		return Version
+	}
+}
+
 // Decode reads a native archive from r.
 func Decode(r io.Reader) (File, error) {
 	h, err := readHeader(r)
@@ -250,20 +276,17 @@ func Decode(r io.Reader) (File, error) {
 	if h.Magic != Magic {
 		return File{}, ErrBadMagic
 	}
-	if h.Version != Version && h.Version != memoryVersion && h.Version != framesVersion && h.Version != energyVersion {
+	if h.Version < Version || h.Version > logVersion {
 		return File{}, fmt.Errorf("%w：%d", ErrUnsupportedVersion, h.Version)
 	}
 	if h.MetaLen > maxMetadataBytes {
 		return File{}, fmt.Errorf("握手信息过大（%d 字节）", h.MetaLen)
 	}
-	if h.Flags & ^(screenFlag|memoryFlag|framesFlag|energyFlag) != 0 ||
-		((h.Flags&energyFlag != 0) != (h.Version == energyVersion)) || (h.Flags&framesFlag != 0 && h.ChunkCount != 0) ||
-		(h.Version == Version && h.Flags&(memoryFlag|framesFlag) != 0) ||
-		(h.Version == memoryVersion && (h.Flags&memoryFlag == 0 || h.Flags&framesFlag != 0)) ||
-		(h.Version == framesVersion && (h.Flags&framesFlag == 0 || h.ChunkCount != 0)) {
+	if h.Flags & ^(screenFlag|memoryFlag|framesFlag|energyFlag|logFlag) != 0 ||
+		h.Version != versionForFlags(h.Flags) || (h.Flags&framesFlag != 0 && h.ChunkCount != 0) {
 		return File{}, errors.New("无效的 UPAC 功能标记")
 	}
-	if h.ChunkCount == 0 && h.Flags&(screenFlag|memoryFlag|framesFlag|energyFlag) == 0 {
+	if h.ChunkCount == 0 && h.Flags == 0 {
 		return File{}, ErrNoRawData
 	}
 	if h.ChunkCount > maxChunks {
@@ -280,6 +303,7 @@ func Decode(r io.Reader) (File, error) {
 		return File{}, fmt.Errorf("握手信息损坏：%w", err)
 	}
 	out.Handshake, out.Phone, out.Notes = meta.Handshake, meta.Phone, meta.Notes
+	out.SessionID = meta.SessionID
 	out.Raw = make([][]byte, h.ChunkCount)
 	totalRawBytes := 0
 	for i := range out.Raw {
@@ -344,6 +368,12 @@ func Decode(r io.Reader) (File, error) {
 		out.Energy, err = readEnergy(r)
 		if err != nil {
 			return File{}, err
+		}
+	}
+	if h.Flags&logFlag != 0 {
+		out.Logs, err = readLogs(r)
+		if err != nil {
+			return File{}, fmt.Errorf("读取 Unity 日志失败：%w", err)
 		}
 	}
 	var trailing [1]byte

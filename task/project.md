@@ -1,10 +1,10 @@
-unityperf是一款独立于Unity Editor的性能分析工具，采用完全自研的独立真机Unity游戏的性能数据连接、采集、分析实现（获取Unity Editor Profiler一样的采集数据），并支持本地规则分析。
+UnityPerf 是一款独立于 Unity Editor 的性能分析工具，支持连接 Unity 2022 真机开发包、采集性能数据和离线回放。
 
 # 技术目的
 
 - 独立Unity Editor
 - 自研的真机游戏性能数据连接、采集、分析实现
-- 接入LLM能力，能进行自动化的性能分析诊断
+- 通过 CLI 和 MCP 让 AI 控制采集、查询热点和导出录制
 - 超高性能的GUI展示与操作
 
 # 技术选型

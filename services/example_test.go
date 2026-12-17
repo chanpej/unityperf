@@ -4,7 +4,6 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"unityperf/internal/iosenergy"
@@ -45,20 +44,7 @@ func TestOpenExampleReplay(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "example.upac")
-	report := svc.Analyze()
-	var growth string
-	for _, issue := range report.Issues {
-		if issue.Rule == "memory_growth" {
-			growth = issue.Detail
-			if issue.Severity != "info" || strings.Contains(growth, "分钟") || strings.Contains(growth, "泄漏") {
-				t.Fatalf("short recording triggered a leak warning: %+v", issue)
-			}
-		}
-	}
-	if !strings.Contains(growth, "4.1 秒内") || !strings.Contains(growth, "42.3 MB") {
-		t.Fatalf("example should report observed memory change: %q", growth)
-	}
-	t.Log(growth)
+	stats := svc.Stats()
 	if err := svc.ExportCapture(path); err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +57,8 @@ func TestOpenExampleReplay(t *testing.T) {
 	if !reflect.DeepEqual(tree, svc.FrameHierarchy(peak)) || !reflect.DeepEqual(context, svc.FrameTimelineContext(peak, spike.FrameIndex)) {
 		t.Fatal("replay did not preserve hierarchy and timeline")
 	}
-	if got := svc.Analyze(); !reflect.DeepEqual(got, report) {
-		t.Fatalf("replaying changed the report: %+v vs %+v", got, report)
+	if got := svc.Stats(); got != stats {
+		t.Fatalf("replaying changed frame statistics: %+v vs %+v", got, stats)
 	}
 }
 

@@ -15,9 +15,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as adbforward$0 from "../internal/adbforward/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as analyzer$0 from "../internal/analyzer/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as collector$0 from "../internal/collector/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -34,6 +31,9 @@ import * as protocol$0 from "../internal/protocol/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as unityprofiler$0 from "../internal/unityprofiler/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as upac$0 from "../internal/upac/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -44,10 +44,6 @@ import * as $models from "./models.js";
  */
 export function ADBLogTail(serial: string): $CancellablePromise<string> {
     return $Call.ByID(35536723, serial);
-}
-
-export function Analyze(): $CancellablePromise<analyzer$0.Report> {
-    return $Call.ByID(2853945800);
 }
 
 /**
@@ -104,6 +100,14 @@ export function Clear(): $CancellablePromise<void> {
 
 export function ClearIOSLogs(id: number): $CancellablePromise<number> {
     return $Call.ByID(2403095209, id);
+}
+
+/**
+ * ClearPlayerLogs removes only displayed live records. A concurrent append
+ * after the caller's cursor remains available to both the viewer and export.
+ */
+export function ClearPlayerLogs(through: number): $CancellablePromise<void> {
+    return $Call.ByID(3401032367, through);
 }
 
 export function CloseRenderDocReplay(session: string): $CancellablePromise<void> {
@@ -200,8 +204,28 @@ export function ExportCapture(path: string): $CancellablePromise<void> {
     return $Call.ByID(507064848, path);
 }
 
+/**
+ * ExportCaptureSelected keeps the legacy explicit-path API and CLI semantics.
+ */
 export function ExportCaptureSelected(path: string, selection: $models.ExportSelection): $CancellablePromise<void> {
     return $Call.ByID(1272536217, path, selection);
+}
+
+/**
+ * Split names are keyed by track so reordering or disabling a track never
+ * transfers a user-supplied filename to another file.
+ */
+export function ExportNamedUPAC(target: string, selection: $models.ExportSelection, split: boolean, stamp: string, revision: string, filenames: { [_ in string]?: string } | null): $CancellablePromise<$models.UPACExportResult> {
+    return $Call.ByID(914913262, target, selection, split, stamp, revision, filenames);
+}
+
+/**
+ * ExportUPAC selects a directory for split output or a single path for a
+ * combined export. The dialog's revision prevents a pending picker from
+ * exporting a different session after a CLI import, clear or reconnect.
+ */
+export function ExportUPAC(target: string, selection: $models.ExportSelection, split: boolean, stamp: string, revision: string): $CancellablePromise<$models.UPACExportResult> {
+    return $Call.ByID(3535011611, target, selection, split, stamp, revision);
 }
 
 export function ExportUnityData(path: string, editor: string): $CancellablePromise<number> {
@@ -312,7 +336,7 @@ export function OpenRenderDocStudio(tool: string, path: string, eventID: number,
     return $Call.ByID(239652472, tool, path, eventID, topRatio);
 }
 
-export function PlayerLogs(after: number): $CancellablePromise<$models.PlayerLog[] | null> {
+export function PlayerLogs(after: number): $CancellablePromise<upac$0.UnityLog[] | null> {
     return $Call.ByID(993932978, after);
 }
 
@@ -470,6 +494,10 @@ export function StopRenderDoc(): $CancellablePromise<void> {
 
 export function TriggerRenderDoc(): $CancellablePromise<void> {
     return $Call.ByID(3922033158);
+}
+
+export function UPACExportInfo(): $CancellablePromise<$models.UPACExportInfo> {
+    return $Call.ByID(2029919267);
 }
 
 /**

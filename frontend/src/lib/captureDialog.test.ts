@@ -11,6 +11,19 @@ import { Dialogs } from '@wailsio/runtime';
 import { captureDialogs } from './captureDialog';
 
 describe('captureDialogs', () => {
+  it('uses the previewed name and a single directory picker for batches', async () => {
+    const name = '内存+功耗-2026-12-17-153026.upac';
+    vi.mocked(Dialogs.SaveFile).mockResolvedValue(name);
+    await expect(captureDialogs.save('upac',name)).resolves.toBe(name);
+    expect(Dialogs.SaveFile).toHaveBeenCalledWith(expect.objectContaining({Filename:name}));
+    vi.mocked(Dialogs.OpenFile).mockResolvedValue('D:/captures');
+    await expect(captureDialogs.pickExportFolder()).resolves.toBe('D:/captures');
+    expect(Dialogs.OpenFile).toHaveBeenCalledWith(expect.objectContaining({
+      CanChooseDirectories:true, CanChooseFiles:false, AllowsMultipleSelection:false,
+    }));
+    vi.mocked(Dialogs.OpenFile).mockRejectedValue(new Error('cancelled by user'));
+    await expect(captureDialogs.pickExportFolder()).resolves.toBe('');
+  });
   it('prompts for a .data destination and an Editor executable', async () => {
     vi.mocked(Dialogs.SaveFile).mockResolvedValue('capture.data');
     vi.mocked(Dialogs.OpenFile).mockResolvedValue('C:/Unity/Editor/Unity.exe');

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -78,8 +77,11 @@ func TestDesktopCommands(t *testing.T) {
 	if p.FrameCount() != 240 {
 		t.Fatal(p.Status())
 	}
-	if !strings.Contains(success("analyze", nil).(map[string]any)["summary"].(string), "240") {
-		t.Fatal("summary")
+	if r := request("analyze", nil); r.OK || r.Error == nil || r.Error.Code != "unknown_command" {
+		t.Fatalf("removed command was not rejected: %+v", r)
+	}
+	if got := success("stats", nil).(map[string]any)["frameCount"].(json.Number).String(); got != "240" {
+		t.Fatalf("stats returned %s frames, want 240", got)
 	}
 	rows := success("slowest", Args{"limit": 1}).([]any)
 	peak := rows[0].(map[string]any)
@@ -97,6 +99,11 @@ func TestDesktopCommands(t *testing.T) {
 		t.Fatal("invalid range")
 	}
 	path := filepath.Join(t.TempDir(), "测试 用例.upac")
+	split := success("export", Args{"path": filepath.Dir(path), "split": true, "include": "frames"}).(map[string]any)
+	names := split["paths"].([]any)
+	if split["sessionId"] == "" || len(names) != 1 || filepath.Dir(names[0].(string)) != filepath.Dir(path) {
+		t.Fatalf("bad split export: %v", split)
+	}
 	success("export", Args{"path": path, "include": "frames"})
 	if r := request("export", Args{"path": path}); r.OK || r.Error.Code != "exists" {
 		t.Fatal(r)

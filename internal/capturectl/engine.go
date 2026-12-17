@@ -199,11 +199,9 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 	case "export-options":
 		return p.AvailableExportData(), nil
 	case "export":
-		return saveUPAC(p, path, a.str("include"))
+		return saveUPAC(p, path, a.str("include"), a.flag("split"))
 	case "stats":
 		return p.Stats(), nil
-	case "analyze":
-		return p.Analyze(), nil
 	case "frames":
 		return p.Frames(offset, limit), nil
 	case "latest":
@@ -358,7 +356,11 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 	case "energy":
 		return p.EnergyHistoryWindow(offset, limit, int64(a.num("position", -1))), nil
 	case "player-logs":
-		return p.PlayerLogs(int64(a.num("after", 0))), nil
+		rows := p.PlayerLogs(int64(a.num("after", 0)))
+		if n := a.num("limit", 0); n > 0 && n < len(rows) {
+			rows = rows[:n]
+		}
+		return rows, nil
 	case "adb-logs":
 		buffer := a.str("buffer")
 		if buffer == "" {
@@ -529,13 +531,13 @@ func checkFile(path string, extensions ...string) error {
 	return fmt.Errorf("请选择 %s 文件", strings.Join(extensions, " / "))
 }
 
-func saveUPAC(p *services.PerfService, path, include string) (any, error) {
-	if !strings.EqualFold(filepath.Ext(path), ".upac") {
+func saveUPAC(p *services.PerfService, path, include string, split bool) (any, error) {
+	if !split && !strings.EqualFold(filepath.Ext(path), ".upac") {
 		return nil, errors.New("导出文件需要 .upac 后缀")
 	}
 	var tracks services.ExportSelection
 	if include == "" {
-		include = "frames,screens,snapshots,pss,energy"
+		include = "frames,screens,snapshots,pss,energy,logs"
 	}
 	for _, v := range strings.Split(include, ",") {
 		switch strings.TrimSpace(v) {
@@ -549,9 +551,15 @@ func saveUPAC(p *services.PerfService, path, include string) (any, error) {
 			tracks.PSS = true
 		case "energy":
 			tracks.Energy = true
+		case "logs":
+			tracks.Logs = true
 		default:
 			return nil, fmt.Errorf("未知轨道 %q", v)
 		}
+	}
+	if split {
+		info := p.UPACExportInfo()
+		return p.ExportUPAC(path, tracks, true, info.Stamp, info.Revision)
 	}
 	// Reserve the filename without overwriting an existing archive. UPAC writes
 	// to a sibling temp file and renames it over our own empty reservation.

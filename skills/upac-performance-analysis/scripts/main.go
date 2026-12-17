@@ -33,6 +33,7 @@ func main() {
 	stats := flag.Bool("stats", false, "summarize frame times per clock epoch")
 	fps := flag.Float64("fps", 0, "target FPS for -stats; omit for no budget")
 	image := flag.Bool("image", false, "include matched screenshot JPEG in detail rows")
+	logs := flag.Bool("logs", false, "extract Unity log records as JSONL; -start/-count select log positions")
 	metadataOnly := flag.Bool("metadata", false, "print capture handshake and recorded phone information")
 	flag.Parse()
 	if math.IsNaN(*fps) || math.IsInf(*fps, 0) || *fps < 0 || (*fps != 0 && !*stats) || (*stats && (*detail || *image)) {
@@ -41,12 +42,37 @@ func main() {
 	if *input == "" {
 		log.Fatal("-file is required")
 	}
+	if *logs && (*stats || *image || *detail || *metadataOnly) {
+		log.Fatal("use -logs on its own, optionally with -start and -count")
+	}
 	capture, err := upac.LoadFile(*input)
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *logs {
+		rows := capture.Logs.Entries
+		if *start < 0 || *start > len(rows) || *count < 0 || *count > len(rows)-*start {
+			log.Fatalf("invalid range for %d Unity logs", len(rows))
+		}
+		rows = rows[*start:]
+		if *count > 0 {
+			rows = rows[:*count]
+		}
+		enc := json.NewEncoder(os.Stdout)
+		for _, row := range rows {
+			if err := enc.Encode(row); err != nil {
+				log.Fatal(err)
+			}
+		}
+		return
+	}
+	metadata := map[string]any{
+		"sessionId": capture.SessionID, "screenShots": len(capture.Screen.Shots),
+		"phone": capture.Phone, "energySamples": len(capture.Energy.Samples), "memory": capture.Memory, "handshake": capture.Handshake, "savedFrames": len(capture.Frames), "notes": capture.Notes, "rawChunks": len(capture.Raw),
+		"logCount": len(capture.Logs.Entries), "logsDropped": capture.Logs.Dropped,
+	}
 	if *metadataOnly {
-		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"savedFrames": len(capture.Frames), "notes": capture.Notes, "rawChunks": len(capture.Raw), "handshake": capture.Handshake, "phone": capture.Phone, "energySamples": len(capture.Energy.Samples), "memory": capture.Memory}); err != nil {
+		if err := json.NewEncoder(os.Stdout).Encode(metadata); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -75,11 +101,9 @@ func main() {
 		}
 		return
 	}
-	metadata := map[string]any{
-		"kind": "capture", "phone": capture.Phone, "energySamples": len(capture.Energy.Samples), "memory": capture.Memory, "handshake": capture.Handshake, "savedFrames": len(capture.Frames), "notes": capture.Notes, "rawChunks": len(capture.Raw),
-		"decodedFrames": len(frames), "screenShots": len(capture.Screen.Shots),
-		"start": *start, "endExclusive": end,
-	}
+	metadata["kind"] = "capture"
+	metadata["decodedFrames"] = len(frames)
+	metadata["start"], metadata["endExclusive"] = *start, end
 	if err := encoder.Encode(metadata); err != nil {
 		log.Fatal(err)
 	}

@@ -2,6 +2,20 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { UnityLogView } from './UnityLogView';
 
+it('searches the entire offline track and identifies history and frame context', async () => {
+  const rows=Array.from({length:501},(_,i)=>({id:i+1,receivedAt:1000+i,level:'Log',text:'message-'+i,history:i===0,lastFrameIndex:i===500?'931':undefined}));
+  const fetchLogs=vi.fn().mockResolvedValue(rows);
+  render(<UnityLogView replay fetchLogs={fetchLogs} dropped={2}/>);
+  await screen.findByText('历史');
+  expect(screen.queryByText('清空日志')).toBeNull();
+  expect(screen.getByText(/2 条未保留/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('下一页'));
+  expect(screen.getByText('≈#931')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'message-500'}});
+  expect(screen.getByText('message-500')).toBeInTheDocument();
+  expect(fetchLogs).toHaveBeenCalledTimes(1);
+});
+
 it('shows the native log wait state for a Mini Game', () => {
   render(<UnityLogView miniGame fetchLogs={() => new Promise(() => {})} />);
   expect(screen.getByText('等待小游戏输出 Unity 日志。')).toBeInTheDocument();

@@ -3,7 +3,7 @@
 import { Events } from '@wailsio/runtime';
 import * as PerfService from '../bindings/unityperf/services/perfservice.js';
 import type { HeavySample as WireHeavySample } from '../bindings/unityperf/services/models.js';
-import type { CpuTimelineFrame, ExportProgressEvent, FrameData, Handshake, HeavyProfile, HeavySample, ImportProgressEvent, Report, SampleNode, Stats, Status, TickEvent } from './types';
+import type { CpuTimelineFrame, ExportProgressEvent, FrameData, Handshake, HeavyProfile, HeavySample, ImportProgressEvent, SampleNode, Stats, Status, TickEvent } from './types';
 import { normalizeSampleTree } from './lib/sample';
 import type { ScreenFilmstripData } from './components/ScreenFilmstrip';
 
@@ -35,14 +35,13 @@ export const api = {
   disconnect: (): Promise<void> => PerfService.Disconnect(),
   status: (): Promise<Status> => PerfService.Status(),
   adbLogTail: (serial: string, buffer: string, limit: number) => PerfService.ReadADBLogs(serial, buffer, limit),
+  clearPlayerLogs: (through: number) => PerfService.ClearPlayerLogs(through),
   playerLogs: async (after: number) => await PerfService.PlayerLogs(after) ?? [],
   frames: (offset: number, limit: number): Promise<FrameData[]> =>
     PerfService.Frames(offset, limit).then((rows) => rows ?? []),
   frameAt: (index: number): Promise<FrameData> => PerfService.FrameAt(index),
   latest: (n: number): Promise<FrameData[]> => PerfService.Latest(n).then((rows) => rows ?? []),
   stats: (): Promise<Stats> => PerfService.Stats(),
-  analyze: (): Promise<Report> =>
-    PerfService.Analyze().then((r) => ({ ...r, issues: r.issues ?? [] }) as Report),
   openExample: () => PerfService.OpenExample(),
   clear: (): Promise<void> => PerfService.Clear(),
   returnToLive: (): Promise<void> => PerfService.ReturnToLive(),
@@ -51,12 +50,8 @@ export const api = {
   showMemoryWindow: () => PerfService.ShowMemoryWindow(),
   checkUpdate: () => PerfService.CheckForUpdate(),
   revealExport: (path: string): Promise<void> => PerfService.RevealExport(path),
-  availableExportData: async () => {
-    const options = await PerfService.AvailableExportData();
-    const thumbnailsOnly = options.screens && !(await screenService.ScreenFilmstrip(0, 0, -1)).available;
-    return { ...options, thumbnailsOnly };
-  },
-  exportCaptureSelected: PerfService.ExportCaptureSelected,
+  exportInfo: PerfService.UPACExportInfo,
+  exportUPAC: PerfService.ExportNamedUPAC,
   exportCapture: (path: string): Promise<void> => PerfService.ExportCapture(path),
   exportUnityData: (path: string, editor: string): Promise<number> => PerfService.ExportUnityData(path, editor),
   importCapture: (path: string): Promise<number> => PerfService.ImportCapture(path),

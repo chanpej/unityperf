@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,15 +16,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"unityperf/internal/adbforward"
-	"unityperf/internal/analyzer"
 	"unityperf/internal/capture"
 	"unityperf/internal/collector"
 	"unityperf/internal/device"
-	"unityperf/internal/iosenergy"
 	"unityperf/internal/profileframe"
 	"unityperf/internal/profilerproxy"
 	"unityperf/internal/protocol"
-	"unityperf/internal/screenshots"
 	"unityperf/internal/unityprofiler"
 	"unityperf/internal/upac"
 )
@@ -94,7 +90,9 @@ type Status struct {
 	// 盖住 Unity 时 PlayerConnection 直接 EOF），正在等游戏回到前台后自动重连。
 	Reconnecting bool `json:"reconnecting"`
 	// HasRaw 表示会话里有可导出的原始 Profiler 数据流。
-	HasRaw bool `json:"hasRaw"`
+	HasRaw      bool   `json:"hasRaw"`
+	LogCount    int    `json:"logCount"`
+	LogsDropped uint64 `json:"logsDropped"`
 }
 
 // PerfService 是性能采集与分析的门面，供前端调用。
@@ -122,6 +120,7 @@ type PerfService struct {
 	loadedHS          protocol.Handshake
 	capturePhone      *upac.PhoneInfo
 	captureGeneration uint64
+	exportSessionID   string
 	memoryEntries     []upac.MemoryEntry
 	archiveNotes      []string
 	historyInstance   string
@@ -387,7 +386,7 @@ func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Ha
 		p.usbPackage = packageID
 		p.liveHS = hs
 		p.loadedHS = hs
-		p.startAndroidLogsLocked(run, dev.Serial, packageID, "")
+		p.startAndroidLogsLocked(run, dev.Serial, packageID, "", fresh)
 		p.mu.Unlock()
 		p.ConnectedPhones()
 		if old != nil && (old.LocalPort != tun.LocalPort || old.Remote != tun.Remote) {
@@ -411,13 +410,16 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 		p.resetEnergyLocked()
 		p.session.ClearAll()
 		p.captureGeneration++
+		p.exportSessionID = ""
 		p.archiveNotes = nil
 		p.memoryEntries = nil
+		p.playerLogs.reset(upac.LogTrack{})
 		p.capturePhone = nil
 		p.resetScreenLocked(true)
 		p.sourceFile = ""
 		p.loadedHS = protocol.Handshake{}
 	}
+	p.playerLogs.hasFrame = false
 	p.transport = transport
 	if fresh {
 		p.recording = true
@@ -460,7 +462,7 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 	p.livePort = port
 	p.liveKind = transport
 	if transport == "tcp" && net.ParseIP(host).IsGlobalUnicast() {
-		p.startAndroidLogsLocked(p.adbRun, "", "", host)
+		p.startAndroidLogsLocked(p.adbRun, "", "", host, fresh)
 	}
 	p.liveHS = hs
 	p.loadedHS = hs
@@ -537,6 +539,7 @@ func (p *PerfService) Disconnect() {
 // Status 返回连接状态快照。
 func (p *PerfService) Status() Status {
 	p.mu.Lock()
+	logCount, dropped := len(p.playerLogs.track.Entries), p.playerLogs.track.Dropped
 	transport := p.transport
 	recording := p.recording
 	sourceFile := p.sourceFile
@@ -557,6 +560,8 @@ func (p *PerfService) Status() Status {
 	}
 	connected := p.client.Connected()
 	return Status{
+		LogCount:                   logCount,
+		LogsDropped:                dropped,
 		Connected:                  connected,
 		Mode:                       "profiler",
 		Transport:                  transport,
@@ -625,8 +630,10 @@ func (p *PerfService) clearLocked() {
 	connected := p.client.Connected()
 	p.session.ClearAll()
 	p.captureGeneration++
+	p.exportSessionID = ""
 	p.archiveNotes = nil
 	p.memoryEntries = nil
+	p.playerLogs.reset(upac.LogTrack{})
 	if !connected || p.sourceFile != "" {
 		p.capturePhone = nil
 	}
@@ -658,6 +665,9 @@ func (p *PerfService) SetRecording(on bool) {
 		p.clearLocked()
 	}
 	p.recording = on
+	if !on {
+		p.playerLogs.hasFrame = false
+	}
 	if on {
 		p.startEnergyLocked()
 	} else {
@@ -799,116 +809,16 @@ func (p *PerfService) RevealExport(path string) error {
 
 // ExportCapture stores the current PD3U stream as a native .upac archive.
 func (p *PerfService) ExportCapture(path string) error {
-	return p.ExportCaptureSelected(path, ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true})
+	return p.ExportCaptureSelected(path, ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, Logs: true})
 }
 
 type ExportSelection struct {
+	Logs      bool `json:"logs"`
 	Frames    bool `json:"frames"`
 	Screens   bool `json:"screens"`
 	Snapshots bool `json:"snapshots"`
 	PSS       bool `json:"pss"`
 	Energy    bool `json:"energy"`
-}
-
-func (p *PerfService) AvailableExportData() ExportSelection {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	available := ExportSelection{Frames: p.session.Len() > 0, Screens: len(p.screen.track.Shots) > 0, Energy: len(p.energy.track.Samples) > 0}
-	for _, entry := range p.memoryEntries {
-		if len(entry.Thumbnail) != 0 {
-			available.Screens = true
-		}
-		switch entry.Source {
-		case "snap":
-			available.Snapshots = true
-		case "pss":
-			available.PSS = true
-		}
-	}
-	return available
-}
-
-func (p *PerfService) ExportCaptureSelected(path string, selection ExportSelection) error {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return errors.New("导出路径为空")
-	}
-	if strings.EqualFold(filepath.Ext(path), ".data") {
-		return errors.New("请通过「导出 Unity .data」选择 Editor，或保存为 .upac")
-	}
-	hs, _ := p.client.Handshake()
-	p.mu.Lock()
-	var raw [][]byte
-	var frames []profileframe.Frame
-	if selection.Frames {
-		raw = p.session.Raw()
-		frames = p.session.RangeFrames(0, p.session.Len())
-	}
-	notes := append([]string(nil), p.archiveNotes...)
-	if hs == (protocol.Handshake{}) {
-		hs = p.liveHS
-	}
-	if p.sourceFile != "" || hs == (protocol.Handshake{}) {
-		hs = p.loadedHS
-	}
-	phone := p.capturePhone
-	var memory []upac.MemoryEntry
-	for _, entry := range p.memoryEntries {
-		if (entry.Source == "pss" && selection.PSS) || (entry.Source == "snap" && selection.Snapshots) {
-			if !selection.Screens {
-				entry.Thumbnail = nil
-			}
-			memory = append(memory, entry)
-		}
-	}
-	var screen screenshots.Track
-	if selection.Screens {
-		screen = p.screenTrackLocked()
-	}
-	var energy iosenergy.Track
-	if selection.Energy {
-		energy = p.energy.track
-		energy.Samples = append([]iosenergy.Sample(nil), energy.Samples...)
-		energy.Offsets = maps.Clone(energy.Offsets)
-	}
-	emit := p.emit
-	p.mu.Unlock()
-	// Validate the same frozen snapshot that will be written. A chunk may
-	// arrive just before its decoded frame, or the raw buffer may be full.
-	if len(raw) > 0 {
-		if onlyStreamMetadata(raw) {
-			raw = nil
-		} else if err := unityprofiler.CheckFrameWindow(raw, frames); err != nil {
-			if len(frames) == 0 {
-				return err
-			}
-			notes = append(notes, "原始流与已记录帧不一致，已保存可见帧、调用树及时间线。")
-			raw = nil
-		} else {
-			frames = nil
-		}
-	}
-	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 && len(energy.Samples) == 0 && len(screen.Shots) == 0 {
-		return errors.New("所选类型没有可导出的数据")
-	}
-	lastUpdate := time.Time{}
-	lastPercent := 0
-	if len(frames) > 0 && len(notes) == 0 {
-		notes = []string{"保存了已解析的帧数据；原始 PD3U 数据流不可用。"}
-	}
-	archive := upac.File{Energy: energy, Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Screen: screen}
-	if err := upac.SaveFileWithProgress(path, archive, func(done, total int) {
-		percent := int(int64(done) * 99 / int64(total))
-		if emit != nil && percent > lastPercent && (done == total || time.Since(lastUpdate) >= importProgressMinInterval) {
-			lastPercent = percent
-			lastUpdate = time.Now()
-			emit(ExportProgressEventName, ExportProgressEvent{Path: path, Percent: percent})
-		}
-	}); err != nil {
-		return fmt.Errorf("保存 UPAC 存档失败：%w", err)
-	}
-	p.logf("已导出 %d 个原始 PD3U 分块 -> %s", len(raw), path)
-	return nil
 }
 
 func (p *PerfService) ExportUnityData(path, editor string) (int, error) {
@@ -963,7 +873,7 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}
-	if len(file.Raw) > 0 && onlyStreamMetadata(file.Raw) && (len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0) {
+	if len(file.Raw) > 0 && onlyStreamMetadata(file.Raw) && (len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0 || len(file.Logs.Entries) > 0) {
 		file.Raw = nil
 	}
 	if len(file.Raw) == 0 {
@@ -1039,7 +949,7 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 	// Publish every track together. A live callback must never append a frame
 	// between replacing the replay data and turning off recording.
 	p.mu.Lock()
-	if example && (p.client.Connected() || (p.wantLive && p.incoming == nil) || p.sourceFile != "" || p.session.Len() != 0 || p.session.RawLen() != 0 || len(p.memoryEntries) != 0 || len(p.screen.track.Shots) != 0 || len(p.energy.track.Samples) != 0 || p.energy.enabled) {
+	if example && (p.client.Connected() || (p.wantLive && p.incoming == nil) || p.sourceFile != "" || p.session.Len() != 0 || p.session.RawLen() != 0 || len(p.memoryEntries) != 0 || len(p.screen.track.Shots) != 0 || len(p.energy.track.Samples) != 0 || len(p.playerLogs.track.Entries) > 0 || p.energy.enabled) {
 		p.mu.Unlock()
 		return 0, errors.New("请先保存并清空当前会话，再打开示例")
 	}
@@ -1055,8 +965,10 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 	p.sourceFile = path
 	p.loadedHS = file.Handshake
 	p.captureGeneration++
+	p.exportSessionID = file.SessionID
 	p.archiveNotes = file.Notes
 	p.memoryEntries = file.Memory
+	p.playerLogs.reset(file.Logs)
 	p.capturePhone = file.Phone
 	p.captureRaw = false
 	p.rawGap = false
@@ -1068,10 +980,6 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 	p.logf("已加载 %d 帧 <- %s", n, path)
 	p.notifyUI()
 	return n, nil
-}
-
-func (p *PerfService) Analyze() analyzer.Report {
-	return analyzer.AnalyzeFrames(p.session.RangeFrames(0, p.session.Len()))
 }
 
 func (p *PerfService) onFrame(frame profileframe.Frame) {
@@ -1102,6 +1010,7 @@ func (p *PerfService) onFrame(frame profileframe.Frame) {
 		}
 	}
 	p.session.AppendFrame(frame)
+	p.playerLogs.hasFrame = true
 	p.notifyUI()
 }
 
@@ -1134,6 +1043,7 @@ func (p *PerfService) onRaw(body []byte) {
 	header := unityprofiler.IsStreamHeader(body)
 	if header {
 		p.screen.epoch++
+		p.playerLogs.hasFrame = false
 	}
 	if !p.captureRaw {
 		return

@@ -143,6 +143,9 @@ func TestAutoconnectReceivesTuanjieFrames(t *testing.T) {
 			t.Fatalf("replay after clearing offline listener: %d, %v", count, err)
 		}
 		logs := service.PlayerLogs(previousLogID)
+		if got := replay.PlayerLogs(0); len(got) != 4 || len(logs) != 4 || got[1] != logs[1] {
+			t.Fatalf("lost forwarded logs after raw replay: %v", got)
+		}
 		if len(logs) != 4 || logs[0].Level != "Warning" || logs[0].Text != "握手日志" || logs[1].Level != "Exception" || logs[1].Text != "异常\nPlayer.Update()" || logs[2].Level != "Warning" || logs[2].Text != "小游戏转发日志" {
 			t.Fatalf("unexpected Player logs: %+v", logs)
 		}

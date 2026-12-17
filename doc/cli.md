@@ -5,7 +5,7 @@
 ```powershell
 .\unityperf-cli.exe --example slowest --limit 3
 .\unityperf-cli.exe --example hotspots --start 150 --end 150 --limit 8
-.\unityperf-cli.exe --example analyze
+.\unityperf-cli.exe --example stats
 .\unityperf-cli.exe help connect
 .\unityperf-cli.exe schema --pretty
 ```
@@ -17,7 +17,7 @@
 ```powershell
 .\unityperf-cli.exe instances
 .\unityperf-cli.exe --pid auto status
-.\unityperf-cli.exe --pid auto --read-only analyze
+.\unityperf-cli.exe --pid auto --read-only stats
 ```
 
 在空会话运行下面的演示。已有录制时跳过 example，可直接对现有录制查找慢帧。
@@ -55,7 +55,7 @@ if (!$peaks) { throw '没有可分析的数据' }
 | `["--pid","auto","mcp"]` | 控制桌面和设备。启动 MCP 时绑定 PID，若桌面重启需重新连接 |
 | `["mcp"]` | 独立持续会话，无需桌面端。适合 CI 和独立设备采集 |
 
-MCP 支持初始化、ping、工具发现和调用。桌面模式能发现 71 个命令，独立模式不列出仅供桌面的 view。只读模式提供 36 个工具，限制该 CLI 进程发出的指令，仍允许读取日志、设备与文件信息。不要把它当作操作系统权限隔离。只给可信的本机客户端授权，把日志、文件里的文字当作数据处理。
+MCP 支持初始化、ping、工具发现和调用。桌面模式提供 70 个命令，独立模式提供 69 个，省略仅供桌面使用的 view。只读模式提供 35 个工具，限制该 CLI 进程发出的指令，仍允许读取日志、设备与文件信息。不要把它当作操作系统权限隔离。只给可信的本机客户端授权，把日志、文件里的文字当作数据处理。
 
 ## JSON Lines
 
@@ -67,7 +67,7 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式能发现 71 �
 {"id":2,"command":"stats"}
 {"id":3,"command":"slowest","args":{"limit":1}}
 {"id":4,"command":"hotspots","args":{"start":150,"end":150,"limit":5}}
-{"id":5,"command":"analyze"}
+{"id":5,"command":"frame","args":{"index":150}}
 '@ | .\unityperf-cli.exe stdio
 ```
 
@@ -90,8 +90,14 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式能发现 71 �
 
 ## 离线文件
 
+拆分导出时，`--path` 指定已有目录，`--split` 为每种选中的可用数据生成单独的 UPAC。返回 `paths` 和共同的 `sessionId`，同名时自动追加序号。省略 `--include` 可导出全部可用轨道。MCP 和 JSON Lines 使用布尔参数 `"split":true`。单文件命令沿用显式文件名和已有文件拒绝覆盖的行为。
+
 ```powershell
-.\unityperf-cli.exe --file .\sample.upac analyze
+.\unityperf-cli.exe --file .\sample.upac export --split --path . --include frames,snapshots,energy
+```
+
+```powershell
+.\unityperf-cli.exe --file .\sample.upac stats
 .\unityperf-cli.exe --file .\sample.upac timeline --index 150 --context
 .\unityperf-cli.exe --rdc .\UnityPerfTriangle.rdc rdc-event
 .\unityperf-cli.exe --rdc .\UnityPerfTriangle.rdc rdc-shader --stage pixel --x 128 --y 128 --trace
@@ -104,14 +110,16 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式能发现 71 �
 |---|---|
 | 发现与会话 | schema、status、devices、players、addresses、connect、connect-ip、listen、disconnect、wait、pause、resume、clear、live、deep-profile、call-stacks、view |
 | 文件 | example、open、export-options、export |
-| 帧与诊断 | stats、analyze、frames、latest、slowest、frame、hierarchy、timeline、heavy、hotspots |
+| 帧与统计 | stats、frames、latest、slowest、frame、hierarchy、timeline、heavy、hotspots |
 | 画面与内存 | screen-start、screen-stop、screens、memory-list、memory-detail、memory-progress、memory-open、snapshot、pss |
 | 功耗 | energy-devices、iphone-processes、energy-start、energy-stop、energy-status、energy |
 | 日志 | player-logs、adb-logs、log-files、log-preview、log-copy、ios-logs、ios-reports、ios-preview、ios-copy |
 | Unity 帧与 Android GPU | render-events、render-detail、gpu-target、gpu-attach、gpu-restart、gpu-status、gpu-capture、gpu-stop |
 | 本地 RDC | rdc-history、rdc-copy、rdc-open、rdc-event、rdc-pixel、rdc-shader、rdc-counters、rdc-close |
 
-- 会话操作请用 stdio、mcp 或 --pid。使用 help 加命令名查看必填参数或枚举。导出 UPAC 可指定 frames、screens、snapshots、pss、energy，多个名称用英文逗号隔开。
+- 会话操作请用 stdio、mcp 或 --pid。使用 help 加命令名查看必填参数或枚举。导出 UPAC 可指定 frames、screens、snapshots、pss、energy、logs，多个名称用英文逗号隔开。默认导出所有可用轨道，分享前请检查日志中的敏感信息。
+- `export --path session.upac --include frames,logs` 保存帧和 Unity 日志。只导出日志用 `--include logs`。含日志的 UPAC v6 需要新版读取。用 `--file session.upac player-logs --limit 100` 读取，下一页传 `--after` 加末条 ID。用 `status` 查看 `logCount` 和 `logsDropped`。实时查询保留最近 500 条，回放查询覆盖整条已保存的日志轨道。
+- `history=true` 表示连接前的历史消息。`receivedAt` 和可选的 `deviceAt` 分别是主机接收与设备记录的 Unix 毫秒时间。`lastFrameIndex` 是接收时最近解码的 Player 帧号，按 `clockEpoch` 区分时钟段，仅供参考。
 - Android 的能耗目标填无线 ADB 地址，拔线后观察整机功率。iPhone 使用 USB，target 填 PID 字符串、包名或进程名，显示能耗评分。iOS 日志和能耗功能需 Apple 驱动、配对以及 pymobiledevice3。
 - render-detail 的 limit 为从 1 开始的渲染事件位置，完成后自动释放。gpu-attach 只连接已启用 RenderDoc 的进程。等待 gpu-status 的 phase 为 ready 再 gpu-capture，回传完成后 gpu-stop。
 - RDC 纹理 ID 保留字符串，避免丢失精度。RDC EID、Unity 帧号、保留下标为不同字段。CLI 的 RDC 回放与图形界面的回放相互独立，同一个 PID 下的 CLI 客户端共享回放。OpenGL ES 默认使用颜色对比，1.34 后端不支持 GLES Shader 单步。GPU 计数器衡量电脑回放。

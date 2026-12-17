@@ -10,6 +10,7 @@ import (
 
 	"unityperf/internal/protocol"
 	"unityperf/internal/unityprofiler"
+	"unityperf/internal/upac"
 )
 
 const autoConnectTransport = "autoconnect"
@@ -90,8 +91,10 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 	p.resetEnergyLocked()
 	p.session.ClearAll()
 	p.captureGeneration++
+	p.exportSessionID = ""
 	p.archiveNotes = nil
 	p.memoryEntries = nil
+	p.playerLogs.reset(upac.LogTrack{})
 	p.capturePhone = nil
 	p.resetScreenLocked(true)
 	p.transport = autoConnectTransport

@@ -124,22 +124,6 @@ export interface Stats {
   lastUsedMb: number;
 }
 
-export type Severity = 'info' | 'warning' | 'critical';
-
-export interface Issue {
-  rule: string;
-  severity: Severity;
-  title: string;
-  detail: string;
-  frameIndex?: number;
-}
-
-export interface Report {
-  frameCount: number;
-  issues: Issue[];
-  summary: string;
-}
-
 export interface Handshake {
   deviceName: string;
   deviceModel: string;
@@ -166,6 +150,8 @@ export interface PlayerInfo {
 }
 
 export interface Status {
+  logCount?: number;
+  logsDropped?: number;
   connected: boolean;
   /** 采集通道：固定为 "profiler"（Unity Editor Profiler 协议）。 */
   mode: string;
@@ -211,8 +197,6 @@ export interface ImportProgressEvent {
   percent: number;
   fileName: string;
 }
-
-export type OverlayId = 'frameDebugger' | 'frames' | 'analysis' | 'logs' | 'adbLogs';
 
 export type ProfilerModuleId =
   | 'cpu'

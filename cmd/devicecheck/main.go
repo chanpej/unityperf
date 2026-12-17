@@ -1,5 +1,5 @@
 // devicecheck 是真机链路自检工具：
-// 以 Unity Editor Profiler 身份连接 Development Player，采集模块数据并输出分析报告。
+// 以 Unity Editor Profiler 身份连接 Development Player，采集模块数据并输出统计信息。
 //
 // 用法：
 //
@@ -7,7 +7,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"unityperf/internal/adbforward"
-	"unityperf/internal/analyzer"
 	"unityperf/internal/collector"
 	"unityperf/internal/device"
 )
@@ -119,22 +117,13 @@ func collect(host string, port int, duration time.Duration) error {
 	fmt.Printf("    CPU/帧   平均 %.1fms  P95 %.1fms  峰值 %.1fms\n", stats.AvgCPUMs, stats.P95CPUMs, stats.MaxCPUMs)
 	fmt.Printf("    内存     %.0fMB\n", stats.LastUsedMB)
 
-	frames := session.Range(0, session.Len())
+	frames := session.Range(0, 1)
 	if len(frames) > 0 {
 		f := frames[0]
 		fmt.Printf("    CPU 分类 Rendering %.1fms  Scripts %.1fms  DrawCalls %d\n",
 			f.CPURenderingMs, f.CPUScriptsMs, f.DrawCalls)
 	}
 
-	report := analyzer.Analyze(frames)
-	fmt.Printf("[6] 规则分析: %s\n", report.Summary)
-	for _, issue := range report.Issues {
-		fmt.Printf("    [%s] %s: %s\n", issue.Severity, issue.Title, issue.Detail)
-	}
-
-	if data, err := json.Marshal(report); err == nil {
-		fmt.Printf("[7] 报告 JSON（可交给 ACP LLM Agent 诊断）: %d 字节\n", len(data))
-	}
 	fmt.Println("== 自检完成 ==")
 	return nil
 }

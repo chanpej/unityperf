@@ -17,3 +17,18 @@ export interface PhoneInfo {
     "ip": string;
     "endpoint": string;
 }
+
+/**
+ * LastFrameIndex is the last decoded frame at receipt, never a claim about
+ * which frame emitted the message. DeviceAt is the optional logcat wall clock.
+ */
+export interface UnityLog {
+    "id": number;
+    "receivedAt": number;
+    "deviceAt"?: number;
+    "history"?: boolean;
+    "clockEpoch"?: number;
+    "lastFrameIndex"?: string;
+    "level": string;
+    "text": string;
+}
