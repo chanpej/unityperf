@@ -188,8 +188,15 @@ function App() {
 
   const fetchRange = useCallback((offset: number, limit: number) => api.frames(offset, limit), []);
   const getFrame = useCallback((index: number) => api.frameAt(index), []);
-  const getHierarchy = useCallback((index: number) => api.frameHierarchy(index), []);
-  const getTimeline = useCallback((index: number, frameIndex: number) => api.frameTimeline(index, frameIndex), []);
+  // 调用树可能要从存档现读，文件失效时要提示，不能只显示空白。
+  const getHierarchy = useCallback((index: number) => api.frameHierarchy(index).catch((e) => {
+    setError(formatErrorMessage(e));
+    throw e;
+  }), []);
+  const getTimeline = useCallback((index: number, frameIndex: number) => api.frameTimeline(index, frameIndex).catch((e) => {
+    setError(formatErrorMessage(e));
+    throw e;
+  }), []);
   const recording = status.recording !== false;
   const [confirmLive, setConfirmLive] = useState(false);
   const onPause = () => {

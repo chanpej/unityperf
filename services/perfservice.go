@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -711,32 +712,44 @@ func (p *PerfService) changeProfilerOption(isDeep, on bool) error {
 }
 
 // FrameHierarchy 返回选中帧的 CPU Hierarchy。
-func (p *PerfService) FrameHierarchy(index int) []protocol.SampleNode {
-	h, ok := p.session.HierarchyAt(index)
+func (p *PerfService) FrameHierarchy(index int) ([]protocol.SampleNode, error) {
+	frame, ok := p.session.FrameAt(index)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	return h
+	frame, err := p.loadFrame(frame)
+	return slices.Clone(frame.MainThread), err
 }
 
-func (p *PerfService) FrameTimeline(index int, frameIndex uint64) []protocol.TimelineThread {
+// loadFrame reads the sample trees of an archived frame from disk.
+func (p *PerfService) loadFrame(frame profileframe.Frame) (profileframe.Frame, error) {
+	loaded, err := frame.Load()
+	if err != nil {
+		err = fmt.Errorf("无法从存档读取第 %d 帧：%w", frame.Summary.FrameIndex, err)
+		p.logf("%v", err)
+	}
+	return loaded, err
+}
+
+func (p *PerfService) FrameTimeline(index int, frameIndex uint64) ([]protocol.TimelineThread, error) {
 	frame, ok := p.session.FrameAt(index)
 	if !ok || frame.Summary.FrameIndex != frameIndex {
-		return nil
+		return nil, nil
 	}
-	return frame.TimelineThreads()
+	frame, err := p.loadFrame(frame)
+	return frame.TimelineThreads(), err
 }
 
-func (p *PerfService) FrameTimelineContext(index int, frameIndex uint64) []protocol.TimelineFrame {
+func (p *PerfService) FrameTimelineContext(index int, frameIndex uint64) ([]protocol.TimelineFrame, error) {
 	const neighbors = 3
 	if index < 0 {
-		return nil
+		return nil, nil
 	}
 	start := max(0, index-neighbors)
 	frames := p.session.RangeFrames(start, index-start+neighbors+1)
 	selected := index - start
 	if selected >= len(frames) || frames[selected].Summary.FrameIndex != frameIndex {
-		return nil
+		return nil, nil
 	}
 	anchor := frames[selected]
 	left, right := selected, selected
@@ -748,7 +761,10 @@ func (p *PerfService) FrameTimelineContext(index int, frameIndex uint64) []proto
 	}
 	result := make([]protocol.TimelineFrame, right-left+1)
 	for position := left; position <= right; position++ {
-		frame := frames[position]
+		frame, err := p.loadFrame(frames[position])
+		if err != nil {
+			return nil, err
+		}
 		result[position-left] = protocol.TimelineFrame{
 			FrameIndex: frame.Summary.FrameIndex, DurationMs: timelineFrameDuration(frame),
 			Selected: position == selected, Threads: frame.TimelineThreads(),
@@ -766,7 +782,7 @@ func (p *PerfService) FrameTimelineContext(index int, frameIndex uint64) []proto
 			result[position].OffsetMs = float64(frames[left+position].PlayerStartNS-anchor.PlayerStartNS) / 1e6
 		}
 	}
-	return result
+	return result, nil
 }
 
 func timelineFramesShareClock(previous, next profileframe.Frame) bool {
@@ -869,7 +885,9 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 	fileName := filepath.Base(path)
 	last := time.Time{}
 	p.emitImportProgress(fileName, "read", 0, 1, true, &last)
-	file, err := upac.LoadFile(path)
+	file, err := upac.OpenFile(path, func(done, total int) {
+		p.emitImportProgress(fileName, "parse", done, total, false, &last)
+	})
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}

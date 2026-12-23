@@ -29,7 +29,7 @@ func TestOpenExampleReplay(t *testing.T) {
 		if f.FrameIndex != uint64(i+1) || f.GPUTimeMs <= 0 || f.DrawCalls == 0 || f.UsedMemMB <= 0 || f.CPUScriptsMs <= 0 {
 			t.Fatalf("invalid example frame at %d: %+v", i, f)
 		}
-		nodes := svc.FrameHierarchy(i)
+		nodes := must(svc.FrameHierarchy(i))
 		if len(nodes) == 0 || len(nodes[0].Children) == 0 || math.Abs(float64(nodes[0].TotalMs-f.CPUTimeMs)) > .001 {
 			t.Fatalf("frame %d: CPU %.3f ms, hierarchy %+v", i, f.CPUTimeMs, nodes)
 		}
@@ -38,7 +38,7 @@ func TestOpenExampleReplay(t *testing.T) {
 		}
 	}
 	spike := svc.FrameAt(peak)
-	context := svc.FrameTimelineContext(peak, spike.FrameIndex)
+	context := must(svc.FrameTimelineContext(peak, spike.FrameIndex))
 	if spike.CPUTimeMs < 30 || len(context) != 7 || !context[3].Selected || len(context[3].Threads) == 0 || len(context[3].Threads[0].Samples) == 0 {
 		t.Fatalf("missing spike timeline for frame %d (%.3f ms), context size %d", spike.FrameIndex, spike.CPUTimeMs, len(context))
 	}
@@ -48,13 +48,13 @@ func TestOpenExampleReplay(t *testing.T) {
 	if err := svc.ExportCapture(path); err != nil {
 		t.Fatal(err)
 	}
-	tree := svc.FrameHierarchy(peak)
+	tree := must(svc.FrameHierarchy(peak))
 	svc.Clear()
 	n, err := svc.ImportCapture(path)
 	if err != nil || n != count || !svc.Status().HasRaw {
 		t.Fatalf("reopening example returned %d frames, %v", n, err)
 	}
-	if !reflect.DeepEqual(tree, svc.FrameHierarchy(peak)) || !reflect.DeepEqual(context, svc.FrameTimelineContext(peak, spike.FrameIndex)) {
+	if !reflect.DeepEqual(tree, must(svc.FrameHierarchy(peak))) || !reflect.DeepEqual(context, must(svc.FrameTimelineContext(peak, spike.FrameIndex))) {
 		t.Fatal("replay did not preserve hierarchy and timeline")
 	}
 	if got := svc.Stats(); got != stats {

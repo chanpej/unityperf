@@ -17,6 +17,24 @@ type Frame struct {
 	PlayerStartNS int64
 	PlayerEndNS   int64
 	ClockEpoch    int
+
+	// Detail is set when the sample trees still live in an archive on disk.
+	// MainThread and Timeline are then empty until Load is called.
+	Detail Detail
+}
+
+// Detail reads one frame's sample trees on demand. Implementations must be
+// safe for concurrent use, and callers must treat the result as read-only.
+type Detail interface {
+	Load() (Frame, error)
+}
+
+// Load returns the frame with its sample trees in memory.
+func (frame Frame) Load() (Frame, error) {
+	if frame.Detail == nil {
+		return frame, nil
+	}
+	return frame.Detail.Load()
 }
 
 // New combines a frame summary and its Main Thread samples into the common

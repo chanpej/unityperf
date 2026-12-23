@@ -232,12 +232,12 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 			return f, nil
 		}
 		if name == "hierarchy" {
-			return p.FrameHierarchy(i), nil
+			return p.FrameHierarchy(i)
 		}
 		if a.flag("context") {
-			return p.FrameTimelineContext(i, f.FrameIndex), nil
+			return p.FrameTimelineContext(i, f.FrameIndex)
 		}
-		return p.FrameTimeline(i, f.FrameIndex), nil
+		return p.FrameTimeline(i, f.FrameIndex)
 	case "heavy", "hotspots":
 		end := a.num("end", p.FrameCount()-1)
 		start := a.num("start", max(0, end-59))

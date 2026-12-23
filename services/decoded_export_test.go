@@ -22,7 +22,7 @@ func TestExportDecodedFramesWithoutRawStream(t *testing.T) {
 	if n, err := replay.ImportCapture(path); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	if replay.FrameAt(0) != frame.Summary || !reflect.DeepEqual(replay.FrameHierarchy(0), frame.MainThread) {
+	if replay.FrameAt(0) != frame.Summary || !reflect.DeepEqual(must(replay.FrameHierarchy(0)), frame.MainThread) {
 		t.Fatal("frame content changed")
 	}
 	if err := replay.ExportCapture(path); err != nil {

@@ -19,7 +19,7 @@ func TestClippedUPACArchive(t *testing.T) {
 	}
 	first, last := p.FrameAt(0), p.FrameAt(n-1)
 	t.Logf("frames=%d range=%d..%d raw=%d memory=%d", n, first.FrameIndex, last.FrameIndex, p.session.RawLen(), len(p.memoryEntries))
-	if !p.Status().HasRaw || len(p.FrameHierarchy(0)) == 0 || len(p.FrameTimeline(n-1, last.FrameIndex)) == 0 {
+	if !p.Status().HasRaw || len(must(p.FrameHierarchy(0))) == 0 || len(must(p.FrameTimeline(n-1, last.FrameIndex))) == 0 {
 		t.Fatal("raw data or frame detail missing")
 	}
 	for i, row := range p.Frames(0, n) {

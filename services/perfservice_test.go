@@ -42,7 +42,7 @@ func TestFrameTimelineContextUsesPlayerClock(t *testing.T) {
 	appendFrame(18, 90, 99, 1)
 	appendFrame(19, 99, 110, 1)
 	appendFrame(20, 110, 125, 2)
-	got := svc.FrameTimelineContext(2, 14)
+	got := must(svc.FrameTimelineContext(2, 14))
 	wantOffsets := []float64{-30, -22, 0, 15, 24, 39}
 	if len(got) != len(wantOffsets) {
 		t.Fatalf("context length = %d, want %d", len(got), len(wantOffsets))
@@ -55,10 +55,10 @@ func TestFrameTimelineContextUsesPlayerClock(t *testing.T) {
 	if got[2].DurationMs != 15 {
 		t.Fatalf("selected frame duration = %g, want 15", got[2].DurationMs)
 	}
-	if next := svc.FrameTimelineContext(7, 19); len(next) != 4 || next[len(next)-1].FrameIndex != 19 {
+	if next := must(svc.FrameTimelineContext(7, 19)); len(next) != 4 || next[len(next)-1].FrameIndex != 19 {
 		t.Fatalf("context crossed clock epochs: %+v", next)
 	}
-	if stale := svc.FrameTimelineContext(2, 13); len(stale) != 0 {
+	if stale := must(svc.FrameTimelineContext(2, 13)); len(stale) != 0 {
 		t.Fatalf("stale selection returned %+v", stale)
 	}
 }
@@ -73,7 +73,7 @@ func TestFrameTimelineContextForLegacyCapture(t *testing.T) {
 	} {
 		svc.session.AppendFrame(profileframe.New(summary, nil))
 	}
-	got := svc.FrameTimelineContext(1, 21)
+	got := must(svc.FrameTimelineContext(1, 21))
 	if len(got) != 3 || got[0].OffsetMs != -11 || got[1].OffsetMs != 0 || got[2].OffsetMs != 15 || got[2].DurationMs != 19 {
 		t.Fatalf("legacy timeline offsets = %+v", got)
 	}
@@ -91,7 +91,7 @@ func TestFrameTimelineContextFromCapture(t *testing.T) {
 	}
 	for index := 3; index+3 < count; index++ {
 		frameIndex := svc.FrameAt(index).FrameIndex
-		frames := svc.FrameTimelineContext(index, frameIndex)
+		frames := must(svc.FrameTimelineContext(index, frameIndex))
 		if len(frames) == 7 && frames[3].Selected && frames[0].OffsetMs < 0 && frames[6].OffsetMs > 0 &&
 			len(frames[0].Threads) > 0 && len(frames[3].Threads) > 0 && len(frames[6].Threads) > 0 {
 			t.Logf("capture frames=%d selected=%d context range %.3fms to %.3fms", count, frameIndex, frames[0].OffsetMs, frames[6].OffsetMs+frames[6].DurationMs)
@@ -256,7 +256,7 @@ func TestImportOfficialUnityData(t *testing.T) {
 	if len(frames) != 1 || frames[0].FrameIndex != 1 || frames[0].FPS < 29 || frames[0].FPS > 30 || frames[0].CPUScriptsMs <= 0 {
 		t.Fatalf("frames = %+v", frames)
 	}
-	hierarchy := svc.FrameHierarchy(0)
+	hierarchy := must(svc.FrameHierarchy(0))
 	if len(hierarchy) == 0 || hierarchy[0].Name != "Main Thread" || !hierarchyHas(hierarchy, "PlayerLoop") {
 		t.Fatalf("hierarchy = %+v", hierarchy)
 	}
@@ -435,11 +435,11 @@ func TestSetDeepProfilingAndCallStacks(t *testing.T) {
 	svc.onFrame(profileframe.New(protocol.FrameData{FrameIndex: 1, FPS: 60}, []protocol.SampleNode{
 		{Name: "Main Thread", TotalMs: 16, Children: []protocol.SampleNode{{Name: "PlayerController.Update", TotalMs: 4}}},
 	}))
-	h := svc.FrameHierarchy(0)
+	h := must(svc.FrameHierarchy(0))
 	if len(h) != 1 || h[0].Name != "Main Thread" || len(h[0].Children) != 1 {
 		t.Fatalf("hierarchy=%+v", h)
 	}
-	if svc.FrameHierarchy(9) != nil {
+	if must(svc.FrameHierarchy(9)) != nil {
 		t.Fatal("missing frame should return nil")
 	}
 }

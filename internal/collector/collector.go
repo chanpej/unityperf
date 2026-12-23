@@ -241,8 +241,15 @@ func (s *Session) FrameAt(index int) (profileframe.Frame, bool) {
 // HierarchyAt 返回第 index 帧的 Main Thread CPU Hierarchy。无数据时 ok 为 false。
 func (s *Session) HierarchyAt(index int) ([]protocol.SampleNode, bool) {
 	frame, ok := s.FrameAt(index)
-	if !ok || len(frame.MainThread) == 0 {
-		return nil, ok
+	if !ok {
+		return nil, false
+	}
+	frame, err := frame.Load()
+	if err != nil {
+		return nil, false
+	}
+	if len(frame.MainThread) == 0 {
+		return nil, true
 	}
 	out := make([]protocol.SampleNode, len(frame.MainThread))
 	copy(out, frame.MainThread)
@@ -257,7 +264,8 @@ func (s *Session) Hierarchies() [][]protocol.SampleNode {
 	}
 	out := make([][]protocol.SampleNode, len(frames))
 	for i, frame := range frames {
-		if len(frame.MainThread) == 0 {
+		frame, err := frame.Load()
+		if err != nil || len(frame.MainThread) == 0 {
 			continue
 		}
 		out[i] = make([]protocol.SampleNode, len(frame.MainThread))

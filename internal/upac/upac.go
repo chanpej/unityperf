@@ -131,7 +131,7 @@ func SaveFileWithProgress(path string, file File, progress func(done, total int)
 	if err := out.Close(); err != nil {
 		return err
 	}
-	return os.Rename(out.Name(), path)
+	return replaceFile(out.Name(), path)
 }
 
 // Encode serializes a native archive to w.
@@ -242,6 +242,27 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	return nil
 }
 
+// replaceFile also handles a target that OpenFile still reads frames from. Some
+// Windows versions refuse to replace an open file but allow renaming it.
+func replaceFile(from, to string) error {
+	err := os.Rename(from, to)
+	if err == nil {
+		return nil
+	}
+	if info, statErr := os.Lstat(to); statErr != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	aside := from + ".old"
+	if os.Rename(to, aside) != nil {
+		return err
+	}
+	if err := os.Rename(from, to); err != nil {
+		return errors.Join(err, os.Rename(aside, to))
+	}
+	_ = os.Remove(aside)
+	return nil
+}
+
 // LoadFile reads a native .upac archive.
 func LoadFile(path string) (File, error) {
 	in, err := os.Open(path)
@@ -269,6 +290,10 @@ func versionForFlags(flags uint16) uint16 {
 
 // Decode reads a native archive from r.
 func Decode(r io.Reader) (File, error) {
+	return decode(r, readFrames)
+}
+
+func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error)) (File, error) {
 	h, err := readHeader(r)
 	if err != nil {
 		return File{}, err

@@ -106,7 +106,7 @@ func TestRecordingIntervals(t *testing.T) {
 		s.mu.Unlock()
 		feed(unityprofiler.EncodeChunk(c.Seq+1, c.ThreadID, c.Payload[17:]))
 		r := roundTrip(t, s)
-		if r.FrameCount() != 1 || len(r.FrameHierarchy(0)) == 0 || r.Status().HasRaw {
+		if r.FrameCount() != 1 || len(must(r.FrameHierarchy(0))) == 0 || r.Status().HasRaw {
 			t.Fatal("unreplayable cut")
 		}
 	})

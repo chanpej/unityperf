@@ -107,6 +107,11 @@ func (p *PerfService) FrameHeavyProfile(start, end int) (HeavyProfile, error) {
 	}
 	threads := make(map[string]*threadAggregate)
 	for _, frame := range frames {
+		// Archived frames are read one at a time and not retained.
+		frame, err := p.loadFrame(frame)
+		if err != nil {
+			return HeavyProfile{}, err
+		}
 		for _, thread := range frame.TimelineThreads() {
 			id := thread.ID
 			if id != "main" {

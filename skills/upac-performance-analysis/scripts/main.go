@@ -45,7 +45,7 @@ func main() {
 	if *logs && (*stats || *image || *detail || *metadataOnly) {
 		log.Fatal("use -logs on its own, optionally with -start and -count")
 	}
-	capture, err := upac.LoadFile(*input)
+	capture, err := upac.OpenFile(*input, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -115,6 +115,9 @@ func main() {
 			FrameIndex: fmt.Sprint(frame.Summary.FrameIndex),
 		}
 		if *detail || *image {
+			if frame, err = frame.Load(); err != nil {
+				log.Fatal(err)
+			}
 			row.Threads = frame.TimelineThreads()
 			if frame.PlayerEndNS > frame.PlayerStartNS {
 				if shot, delta, ok := capture.Screen.Nearest(frame.ClockEpoch, frame.PlayerEndNS); ok {
