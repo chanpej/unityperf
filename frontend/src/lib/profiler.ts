@@ -209,9 +209,6 @@ export interface SeriesPoint {
 /** CPU 图手动 Y 轴的可用范围（ms）。0 始终是图表基线，不允许向负方向扩展。 */
 export const CPU_CHART_MIN_Y = 0.01;
 export const CPU_CHART_MAX_Y = 60_000;
-/** CPU 图初始及重置时的正向 Y 轴上限（ms）。 */
-export const DEFAULT_CPU_CHART_MAX_Y = 100;
-
 /** 图表纵轴标签统一显示为不带单位的整数，避免占用有限的轨道宽度。 */
 export function formatChartAxisValue(value: number): string {
   if (!Number.isFinite(value)) return '0';
@@ -284,6 +281,14 @@ export function moduleBreakdown(mod: ModuleDef, frame: FrameData | null): Breakd
   }));
 }
 
+/** 不小于 value 的整齐刻度，例如 317 得到 400。 */
+export function niceCeiling(value: number): number {
+  if (!(value > 0) || !Number.isFinite(value)) return 1;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 1.5, 2, 3, 4, 5, 6, 8].find((n) => n * magnitude >= value);
+  return (step ?? 10) * magnitude;
+}
+
 /** 计算堆叠图 Y 轴上限：堆叠模块取每帧求和的最大值，否则取各序列峰值。 */
 export function chartMax(mod: ModuleDef, series: SeriesPoint[]): number {
   if (series.length === 0) return 1;
@@ -302,10 +307,10 @@ export function chartMax(mod: ModuleDef, series: SeriesPoint[]): number {
       }
     }
   }
-  if (mod.id === 'cpu') return Math.max(peak * 1.1, 33.4);
-  // GPU Usage 与 Rendering 固定以 100 为上限；超出部分由图表顶部的溢出标识提示。
-  if (mod.id === 'gpu' || mod.id === 'rendering') return 100;
+  if (mod.id === 'cpu' || mod.id === 'gpu') return Math.max(peak * 1.1, 33.4);
   if (peak <= 0) return 1;
+  // 绘制调用等计数逐帧都在变，取整到固定档位，实时录制时纵轴才不会一直跳动。
+  if (mod.id === 'rendering') return niceCeiling(peak * 1.05);
   return peak * 1.15;
 }
 

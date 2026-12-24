@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ScreenFilmstrip } from './ScreenFilmstrip';
+
+beforeEach(() => localStorage.clear());
 
 it('uses the viewport to fetch screenshots and selects the associated frame', async () => {
   const shot = { id: '100', frame: 12, image: 'aW1hZ2U=', deltaMs: 42, captureMs: 180 };
@@ -8,7 +10,6 @@ it('uses the viewport to fetch screenshots and selects the associated frame', as
   const fetchStrip = vi.fn(async () => ({ enabled: true, available: true, error: '', thumbnails: [shot, sameImage], selected: shot }));
   const onSelect = vi.fn();
   render(<ScreenFilmstrip fetchStrip={fetchStrip} setCapture={vi.fn()} connected start={10} count={10} selected={12} onSelect={onSelect} />);
-  fireEvent.click(screen.getByRole('button', { name: '画面轨道' }));
   const thumbnail = await screen.findByRole('button', { name: '跳到采集帧 13' });
   expect(thumbnail).toHaveClass('is-selected');
   expect(screen.getByRole('button', { name: '跳到采集帧 17' })).not.toHaveClass('is-selected');
@@ -17,7 +18,7 @@ it('uses the viewport to fetch screenshots and selects the associated frame', as
   expect(onSelect).toHaveBeenCalledWith(12);
   fireEvent.click(screen.getByRole('button', { name: '预览选中帧' }));
   expect(screen.getByAltText('选中帧附近的手机画面')).toHaveAttribute('src', 'data:image/jpeg;base64,aW1hZ2U=');
-  expect(screen.getByText(/估算偏移 \+42 ms/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '放大选中帧画面' })).toHaveAttribute('title', expect.stringContaining('估算偏移 +42 ms'));
 });
 
 it('prepares the wireless address before connecting and starts capture on that endpoint', async () => {
@@ -63,4 +64,41 @@ it('compact mode puts screenshot settings in the 画面 menu without the memory 
     await waitFor(() => expect(setCapture).toHaveBeenCalledWith(true));
     await waitFor(() => expect(within(panel).getByRole('checkbox', { name: '在时间轴上方显示缩略图' })).toBeChecked());
   } finally { host.remove(); }
+});
+
+const shot = { id: '1', frame: 3, image: 'aW1hZ2U=', deltaMs: 5, captureMs: 0, streamed: true };
+const recorded = { enabled: false, available: true, error: '', thumbnails: [shot], selected: shot };
+const stripProps = { fetchStrip: async () => recorded, setCapture: vi.fn(), start: 0, count: 10, selected: 3, onSelect: vi.fn() };
+
+it('有截图时默认显示，关闭后重新进入页面仍保持关闭', async () => {
+  const first = render(<ScreenFilmstrip {...stripProps} />);
+  await screen.findByRole('button', { name: '跳到采集帧 4' });
+  fireEvent.click(screen.getByRole('button', { name: '画面轨道' }));
+  expect(screen.queryByRole('button', { name: '跳到采集帧 4' })).toBeNull();
+  first.unmount();
+  const second = render(<ScreenFilmstrip {...stripProps} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '画面轨道' })).toHaveAttribute('aria-expanded', 'false'));
+  fireEvent.click(screen.getByRole('button', { name: '画面轨道' }));
+  await screen.findByRole('button', { name: '跳到采集帧 4' });
+  second.unmount();
+  render(<ScreenFilmstrip {...stripProps} />);
+  await screen.findByRole('button', { name: '跳到采集帧 4' });
+});
+
+it('录制没有截图时不占用空间，即使上次选择了显示', async () => {
+  localStorage.setItem('upa.screens.open', '1');
+  const fetchStrip = vi.fn(async () => ({ ...recorded, available: false, thumbnails: [], selected: null }));
+  const { container } = render(<ScreenFilmstrip {...stripProps} fetchStrip={fetchStrip} />);
+  await waitFor(() => expect(fetchStrip).toHaveBeenCalled());
+  expect(container.querySelector('.screen-filmstrip-row')).toBeNull();
+});
+
+it('选中帧大图停靠显示，可放大并用 Esc 关闭', async () => {
+  localStorage.setItem('upa.screens.preview', '1');
+  render(<ScreenFilmstrip {...stripProps} />);
+  fireEvent.click(await screen.findByRole('button', { name: '放大选中帧画面' }));
+  expect(screen.getByRole('dialog', { name: '选中帧画面' })).toHaveTextContent('第 4 帧');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '选中帧画面' })).toBeNull();
+  expect(screen.getByAltText('选中帧附近的手机画面')).toBeInTheDocument();
 });

@@ -561,21 +561,22 @@ describe('ProfilerView 时间轴视口', () => {
     expect(chart).toHaveAttribute('data-y-max', '110.00');
   });
 
-  it('GPU Usage 与 Rendering 超过 100 时标记溢出而不扩展纵轴', () => {
+  it('GPU Usage 与 Rendering 默认完整显示超过 100 的数据', () => {
     const spike = emptyFrame({ gpuTimeMs: 160, drawCalls: 160 });
     renderView({ frames: [spike] });
-    expect(screen.getByTestId('profiler-chart-gpu')).toHaveAttribute('data-overflow-count', '1');
-    expect(screen.getByTestId('profiler-chart-rendering')).toHaveAttribute('data-overflow-count', '1');
+    expect(screen.getByTestId('profiler-chart-gpu')).toHaveAttribute('data-overflow-count', '0');
+    expect(screen.getByTestId('profiler-chart-rendering')).toHaveAttribute('data-overflow-count', '0');
   });
 
-  it('GPU Usage 与 Rendering 也可独立调整纵轴并恢复 100', () => {
+  it('GPU Usage 与 Rendering 也可独立调整纵轴并恢复自动比例', () => {
     renderView();
     for (const label of ['调整 GPU Usage 纵轴上限', '调整 Rendering 纵轴上限']) {
       const axis = screen.getByRole('slider', { name: label });
+      const automatic = axis.getAttribute('aria-valuenow')!;
       fireEvent.wheel(axis, { deltaY: 100 });
-      expect(axis).not.toHaveAttribute('aria-valuenow', '100');
+      expect(axis).not.toHaveAttribute('aria-valuenow', automatic);
       fireEvent.doubleClick(axis);
-      expect(axis).toHaveAttribute('aria-valuenow', '100');
+      expect(axis).toHaveAttribute('aria-valuenow', automatic);
     }
   });
 

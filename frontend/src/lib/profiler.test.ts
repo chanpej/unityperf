@@ -3,7 +3,7 @@ import { emptyFrame } from './frame';
 import {
   CPU_CHART_MAX_Y,
   CPU_CHART_MIN_Y,
-  DEFAULT_CPU_CHART_MAX_Y,
+  niceCeiling,
   formatChartAxisValue,
   adjustCpuChartMax,
   chartMax,
@@ -87,21 +87,24 @@ describe('chartMax', () => {
     const series = extractModuleSeries(moduleById('cpu'), frames);
     expect(chartMax(moduleById('cpu'), series)).toBeGreaterThanOrEqual(33.4);
   });
-  it('Rendering 固定使用 100 的纵轴上限', () => {
-    const frames = [emptyFrame({ drawCalls: 100, batches: 80, setPassCalls: 20, shadowCasters: 5 })];
-    const series = extractModuleSeries(moduleById('rendering'), frames);
-    expect(chartMax(moduleById('rendering'), series)).toBe(100);
-  });
-  it('GPU Usage 与 Rendering 固定使用 100 作为纵轴上限', () => {
+  it('GPU Usage 与 Rendering 的纵轴上限跟随数据，且能容纳峰值', () => {
     const gpu = extractModuleSeries(moduleById('gpu'), [emptyFrame({ gpuTimeMs: 12 })]);
     const rendering = extractModuleSeries(moduleById('rendering'), [emptyFrame({ drawCalls: 20 })]);
-    expect(chartMax(moduleById('gpu'), gpu)).toBe(100);
-    expect(chartMax(moduleById('rendering'), rendering)).toBe(100);
+    expect(chartMax(moduleById('gpu'), gpu)).toBe(33.4);
+    expect(chartMax(moduleById('rendering'), rendering)).toBe(30);
 
     const gpuSpike = extractModuleSeries(moduleById('gpu'), [emptyFrame({ gpuTimeMs: 160 })]);
-    const renderingSpike = extractModuleSeries(moduleById('rendering'), [emptyFrame({ drawCalls: 160 })]);
-    expect(chartMax(moduleById('gpu'), gpuSpike)).toBe(100);
-    expect(chartMax(moduleById('rendering'), renderingSpike)).toBe(100);
+    const renderingSpike = extractModuleSeries(moduleById('rendering'), [emptyFrame({ drawCalls: 317, batches: 253 })]);
+    expect(chartMax(moduleById('gpu'), gpuSpike)).toBeCloseTo(176);
+    expect(chartMax(moduleById('rendering'), renderingSpike)).toBe(400);
+  });
+  it('计数小幅变化时 Rendering 的纵轴上限不变', () => {
+    const max = (drawCalls: number) => chartMax(moduleById('rendering'), extractModuleSeries(moduleById('rendering'), [emptyFrame({ drawCalls })]));
+    expect(new Set([310, 317, 330, 345].map(max))).toEqual(new Set([400]));
+  });
+  it('刻度取整始终不小于原值', () => {
+    for (const value of [0.3, 1, 7, 9.9, 99, 101, 317, 5001, 98765]) expect(niceCeiling(value)).toBeGreaterThanOrEqual(value);
+    for (const value of [0, -1, NaN, Infinity]) expect(niceCeiling(value)).toBe(1);
   });
 });
 
@@ -111,10 +114,6 @@ describe('adjustCpuChartMax', () => {
     expect(adjustCpuChartMax(20, -100)).toBeLessThan(20);
     expect(adjustCpuChartMax(1, -10_000)).toBe(CPU_CHART_MIN_Y);
     expect(adjustCpuChartMax(CPU_CHART_MAX_Y, 10_000)).toBe(CPU_CHART_MAX_Y);
-  });
-
-  it('默认上限为 100ms', () => {
-    expect(DEFAULT_CPU_CHART_MAX_Y).toBe(100);
   });
 });
 

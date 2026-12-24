@@ -1015,9 +1015,19 @@ body {
 .screen-filmstrip { flex-shrink: 0; position: relative; border-bottom: 1px solid var(--border); }
 .screen-filmstrip-toolbar, .screen-filmstrip-row { display: flex; align-items: center; gap: 6px; padding: 3px 8px; }
 .screen-filmstrip-toolbar button { display: inline-flex; gap: 5px; align-items: center; }
-.screen-filmstrip-row { position: relative; min-height: 30px; margin-left: 242px; margin-right: 10px; }
+/* 截图最多 11 张，窄窗口下按可用宽度收缩，互不遮挡。 */
+.screen-filmstrip-row { --shot-width: min(108px, calc(100% / 11)); position: relative; min-height: 30px; margin-left: 242px; margin-right: 10px; }
+.screen-filmstrip-row.is-portrait { --shot-width: 48px; }
+.screen-filmstrip-row.has-preview { min-height: 112px; }
+/* 大图停靠在图例上方的空白处，不遮挡图表。 */
+.screen-filmstrip-docked { position: absolute; top: 5px; bottom: 5px; left: 8px; width: 226px; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.screen-filmstrip-docked img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
+.screen-filmstrip-enlarged { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: #0b0e14b8; cursor: zoom-out; }
+.screen-filmstrip-enlarged figure { margin: 0; display: grid; gap: 8px; justify-items: center; }
+.screen-filmstrip-enlarged img { max-width: 90vw; max-height: 80vh; min-height: min(60vh, 540px); object-fit: contain; border-radius: 8px; }
+.screen-filmstrip-enlarged figcaption { color: #fff; font-size: 12px; }
 .screen-filmstrip-row:has(button) { height: 71px; }
-.screen-filmstrip-row button { position: absolute; width: 64px; cursor: pointer; border: 1px solid var(--border); border-radius: 3px; color: inherit; background: #151a23; padding: 2px; font-size: 10px; }
+.screen-filmstrip-row button { position: absolute; width: var(--shot-width); cursor: pointer; border: 1px solid var(--border); border-radius: 3px; color: inherit; background: #151a23; padding: 2px; font-size: 10px; }
 .screen-filmstrip-row button:hover, .screen-filmstrip-row button:focus-visible, .screen-filmstrip-row button.is-selected { z-index: 1; border-color: #38bdf8; }
 .screen-filmstrip-row img { display: block; width: 100%; height: 48px; object-fit: contain; background: #0b0e14; }
 .screen-filmstrip-preview { position: absolute; z-index: 4; top: 100%; left: 8px; margin: 0; display: grid; gap: 4px; padding: 8px; background: #141923; border: 1px solid var(--border); font-size: 11px; }

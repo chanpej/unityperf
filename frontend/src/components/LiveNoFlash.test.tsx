@@ -184,7 +184,6 @@ describe('实时录制时其他面板不闪烁', () => {
     }));
     const props = { fetchStrip, setCapture: vi.fn(), connected: true, start: 0, count: 20, onSelect: vi.fn(), follow: true };
     const { rerender } = render(<ScreenFilmstrip {...props} selected={12} />);
-    fireEvent.click(screen.getByRole('button', { name: '画面轨道' }));
     await waitFor(() => expect(fetchStrip).toHaveBeenCalledWith(0, 20, 12));
     fireEvent.click(await screen.findByRole('button', { name: '预览选中帧' }));
     expect(screen.getByAltText('选中帧附近的手机画面')).toBeInTheDocument();

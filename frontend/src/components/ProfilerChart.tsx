@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FrameData, FrameRange } from '../types';
-import { adjustCpuChartMax, chartMax, DEFAULT_CPU_CHART_MAX_Y, extractModuleSeries, formatChartAxisValue, memoryMetricAvailable, type ModuleDef } from '../lib/profiler';
+import { adjustCpuChartMax, chartMax, extractModuleSeries, formatChartAxisValue, memoryMetricAvailable, type ModuleDef } from '../lib/profiler';
 import { formatProfilerValue } from '../lib/format';
 import { drawCpuAreas, moveChartSeries } from '../lib/cpuChart';
 import { useChartHeight } from './useChartHeight';
@@ -165,7 +165,8 @@ export function ProfilerChart({
           ctx.moveTo(plotX, y);
           ctx.lineTo(w, y);
           ctx.stroke();
-          ctx.fillText(formatChartAxisValue(ref), 4, Math.max(10, y - 2));
+          // 顶部留给纵轴上限的标签。
+          if (y - 2 >= 21) ctx.fillText(formatChartAxisValue(ref), 4, y - 2);
         }
       }
 
@@ -196,8 +197,8 @@ export function ProfilerChart({
         drawCpuAreas(ctx, plottedSeries, frames.map((frame) => frame.frameIndex), {
           left: plotX, bottom: padTop + plotH, width: plotW, height: plotH, max: maxY,
         });
-      } else if (isMemory) {
-        // Memory 模块与 CPU 的堆叠区不同：Editor 将异单位的计数器画成独立折线。
+      } else if (isMemory || module.id === 'rendering') {
+        // 与 Editor 一致，互不相加的计数器画成独立折线。并排的细柱在帧多时会糊成条码。
         for (const s of series) {
           const metric = memoryMetricForSeries(s.id);
           ctx.fillStyle = s.color;
@@ -345,7 +346,7 @@ export function ProfilerChart({
 
   const resetYAxis = () => {
     yAxisMaxRef.current = autoMaxY;
-    onYAxisMaxChange?.(isCpu ? undefined : DEFAULT_CPU_CHART_MAX_Y);
+    onYAxisMaxChange?.(undefined);
   };
 
   return (
@@ -496,8 +497,8 @@ export function ProfilerChart({
             aria-valuemin={0.01}
             aria-valuemax={60000}
             aria-valuenow={Math.round(maxY * 100) / 100}
-            aria-valuetext={`${maxY.toFixed(2)}ms`}
-            title={isCpu ? '拖动调整上限，双击恢复自动比例' : '拖动或滚动调整上限，双击恢复 100ms'}
+            aria-valuetext={module.id === 'rendering' ? String(Math.round(maxY)) : `${maxY.toFixed(2)}ms`}
+            title={isCpu ? '拖动调整上限，双击恢复自动比例' : '拖动或滚动调整上限，双击恢复自动比例'}
             onWheel={isCpu ? undefined : (e) => {
               e.preventDefault();
               e.stopPropagation();

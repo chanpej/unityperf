@@ -1,7 +1,7 @@
 import { PerformanceOverview, type OverviewActions } from './PerformanceOverview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CpuTimelineFrame, FrameData, FrameRange, HeavyProfile, ProfilerModuleId, SampleNode } from '../types';
-import { DEFAULT_CPU_CHART_MAX_Y, DEFAULT_ENABLED, PROFILER_MODULES } from '../lib/profiler';
+import { DEFAULT_ENABLED, PROFILER_MODULES } from '../lib/profiler';
 import { clampDetailHeight, loadDetailHeight, saveDetailHeight } from '../lib/detailHeight';
 import {
   DEFAULT_VISIBLE, Y_AXIS_WIDTH,
@@ -160,10 +160,7 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
   const [timelineRange, setTimelineRange] = useState<FrameRange | null>(null);
   const [cpuTab, setCpuTab] = useState<CpuTab>('hierarchy');
   const [detailH, setDetailH] = useState(loadDetailHeight);
-  const [yAxisMax, setYAxisMax] = useState<Partial<Record<ProfilerModuleId, number>>>({
-    gpu: DEFAULT_CPU_CHART_MAX_Y,
-    rendering: DEFAULT_CPU_CHART_MAX_Y,
-  });
+  const [yAxisMax, setYAxisMax] = useState<Partial<Record<ProfilerModuleId, number>>>({});
   const drag = useRef<{ startY: number; startH: number } | null>(null);
 
   const total = totalCount ?? frames?.length ?? 0;
