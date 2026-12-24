@@ -2,7 +2,7 @@ import type { DeviceGames, LANGame, WirelessLink } from '../../bindings/unityper
 
 export interface Phone {
   serial: string; model: string; brand: string; android: string; abi: string;
-  screen: string; memory: string; ip: string; endpoint: string;
+  screen: string; memory: string; ip: string; endpoint: string; soc?: string; gpu?: string;
 }
 export interface PhoneList {
   ip: string; endpoint: string; error: string; devices: Phone[]; wireless?: WirelessLink[] | null;
@@ -31,7 +31,7 @@ export const phoneName = (phone: Phone) => [phone.brand, phone.model].filter(Boo
 export function phoneRows(phones: PhoneList | undefined): ConnectRow[] {
   return connectRows(phones, [], []).map((row) => {
     const phone = phones?.devices.find((item) => item.serial === row.key);
-    return phone ? { ...row, detail: [phone.android && `Android ${phone.android}`, phone.screen, phone.ip].filter(Boolean).join(' · ') } : row;
+    return phone ? { ...row, detail: [phone.android && `Android ${phone.android}`, phone.soc, phone.gpu, phone.ip].filter(Boolean).join(' · ') } : row;
   });
 }
 
@@ -47,7 +47,7 @@ export function connectRows(phones: PhoneList | undefined, games: DeviceGames[],
     const device = [phoneName(phone), phone.android && `Android ${phone.android}`].filter(Boolean).join(' · ');
     const base = {
       badge: isWirelessSerial(phone.serial) ? '无线 ADB' : 'USB',
-      tooltip: [phone.serial, phone.ip, phone.screen, phone.memory, phone.abi].filter(Boolean).join('\n'),
+      tooltip: [phone.serial, phone.ip, phone.soc, phone.gpu, phone.screen, phone.memory, phone.abi].filter(Boolean).join('\n'),
     };
     const packages = found?.packages ?? [];
     packages.forEach((packageId, index) => rows.push({

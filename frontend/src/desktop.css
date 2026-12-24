@@ -51,6 +51,16 @@ h1,h2,p{margin:0}
 .tool-icon,.quick-device{border-radius:10px;color:#363941;height:34px;padding:0 8px}
 .tool-icon {width:35px;flex:none}
 .tool-icon:hover,.quick-device:hover,.ov-step button:hover:not(:disabled){background:var(--bg-hover)}
+.session-label small{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.device-info{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:190px;padding:0 5px;border:0;border-radius:6px;background:none;color:var(--accent);font-size:12px;cursor:pointer}
+.device-info:hover{background:var(--bg-hover)}
+.device-info span{overflow:hidden;text-overflow:ellipsis}
+.device-info svg{flex:none}
+.device-info-list{margin:0;display:grid}
+.device-info-list div{display:flex;gap:16px;padding:8px 0;border-bottom:var(--line);font-size:13.5px}
+.device-info-list dt{flex:none;width:84px;color:var(--text-dim)}
+.device-info-list dd{margin:0;overflow-wrap:anywhere;user-select:text}
+.device-info-note{margin:12px 0 0;font-size:12.5px;color:var(--text-dim)}
 .session-label .tool-icon{border:var(--line);background:white;box-shadow:0 1px 4px #17203209}
 .session-label .tool-icon:hover{background:var(--bg-hover)}
 .session-label .return-live{flex:none;gap:5px;padding:4px 9px;color:#0561bd;background:var(--soft);border-color:#c8e0fc;font-weight:600}

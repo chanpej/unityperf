@@ -1,6 +1,7 @@
 package upac
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -32,8 +33,8 @@ func OpenFile(path string, progress func(done, total int)) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	store := &frameStore{file: in}
-	file, err := decode(&offsetReader{r: in}, func(r io.Reader) ([]profileframe.Frame, error) {
+	store := &frameStore{file: in, cache: new(frameCache)}
+	file, err := decode(&offsetReader{r: bufio.NewReaderSize(in, 1<<20)}, func(r io.Reader) ([]profileframe.Frame, error) {
 		return store.index(r.(*offsetReader), progress)
 	})
 	if err != nil || len(file.Frames) == 0 {
@@ -57,11 +58,15 @@ func (r *offsetReader) Read(p []byte) (int, error) {
 // are copied into sessions and exports, and os.File closes its handle once the
 // last of them is collected.
 type frameStore struct {
-	file *os.File
+	file  *os.File
+	cache *frameCache
+}
 
-	mu          sync.Mutex
-	cache       []cachedFrame // Most recently used last.
-	cachedBytes int
+// frameCache keeps recently viewed frames decoded.
+type frameCache struct {
+	mu     sync.Mutex
+	frames []cachedFrame // Most recently used last.
+	bytes  int
 }
 
 type cachedFrame struct {
@@ -78,6 +83,10 @@ type frameRef struct {
 	crc    uint32
 }
 
+func newFrameRef(store *frameStore, offset int64, compressed []byte) *frameRef {
+	return &frameRef{store: store, offset: offset, size: uint32(len(compressed)), crc: crc32.ChecksumIEEE(compressed)}
+}
+
 func (ref *frameRef) read() ([]byte, error) {
 	compressed := make([]byte, ref.size)
 	if _, err := ref.store.file.ReadAt(compressed, ref.offset); err != nil {
@@ -91,7 +100,7 @@ func (ref *frameRef) read() ([]byte, error) {
 
 // Load implements profileframe.Detail.
 func (ref *frameRef) Load() (profileframe.Frame, error) {
-	if frame, ok := ref.store.cached(ref); ok {
+	if frame, ok := ref.store.cache.get(ref); ok {
 		return frame, nil
 	}
 	compressed, err := ref.read()
@@ -102,41 +111,41 @@ func (ref *frameRef) Load() (profileframe.Frame, error) {
 	if err != nil {
 		return profileframe.Frame{}, err
 	}
-	ref.store.remember(cachedFrame{ref, frame, size})
+	ref.store.cache.add(cachedFrame{ref, frame, size})
 	return frame, nil
 }
 
-func (store *frameStore) cached(ref *frameRef) (profileframe.Frame, bool) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	for i, entry := range store.cache {
+func (cache *frameCache) get(ref *frameRef) (profileframe.Frame, bool) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	for i, entry := range cache.frames {
 		if entry.ref == ref {
-			copy(store.cache[i:], store.cache[i+1:])
-			store.cache[len(store.cache)-1] = entry
+			copy(cache.frames[i:], cache.frames[i+1:])
+			cache.frames[len(cache.frames)-1] = entry
 			return entry.frame, true
 		}
 	}
 	return profileframe.Frame{}, false
 }
 
-func (store *frameStore) remember(entry cachedFrame) {
+func (cache *frameCache) add(entry cachedFrame) {
 	if entry.bytes > maxCachedFrameBytes {
 		return
 	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	for _, old := range store.cache {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	for _, old := range cache.frames {
 		if old.ref == entry.ref {
 			return // A concurrent Load finished first.
 		}
 	}
-	store.cache = append(store.cache, entry)
-	store.cachedBytes += entry.bytes
-	for len(store.cache) > maxCachedFrames || store.cachedBytes > maxCachedFrameBytes {
-		store.cachedBytes -= store.cache[0].bytes
-		copy(store.cache, store.cache[1:])
-		store.cache[len(store.cache)-1] = cachedFrame{}
-		store.cache = store.cache[:len(store.cache)-1]
+	cache.frames = append(cache.frames, entry)
+	cache.bytes += entry.bytes
+	for len(cache.frames) > maxCachedFrames || cache.bytes > maxCachedFrameBytes {
+		cache.bytes -= cache.frames[0].bytes
+		copy(cache.frames, cache.frames[1:])
+		cache.frames[len(cache.frames)-1] = cachedFrame{}
+		cache.frames = cache.frames[:len(cache.frames)-1]
 	}
 }
 
@@ -175,8 +184,7 @@ func (store *frameStore) index(r *offsetReader, progress func(done, total int)) 
 			if err != nil {
 				return err
 			}
-			size := uint32(len(compressed))
-			frames[i].Detail = &frameRef{store: store, offset: r.offset - int64(size), size: size, crc: crc32.ChecksumIEEE(compressed)}
+			frames[i].Detail = newFrameRef(store, r.offset-int64(len(compressed)), compressed)
 			select {
 			case jobs <- job{i, compressed}:
 			case err := <-failed:

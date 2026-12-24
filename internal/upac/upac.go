@@ -4,6 +4,7 @@
 package upac
 
 import (
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,8 @@ type PhoneInfo struct {
 	Android  string `json:"android"`
 	SDK      string `json:"sdk"`
 	ABI      string `json:"abi"`
+	SoC      string `json:"soc"` // Empty in recordings made before v0.2.9.
+	GPU      string `json:"gpu"`
 	Screen   string `json:"screen"`
 	Memory   string `json:"memory"`
 	IP       string `json:"ip"`
@@ -70,6 +73,10 @@ type File struct {
 	Handshake protocol.Handshake
 	Raw       [][]byte
 	Screen    screenshots.Track
+
+	// Backup holds the decoded frames of Raw. It is not written, but lets
+	// Salvage keep the recording if Raw turns out to be unusable.
+	Backup []profileframe.Frame
 }
 
 type header struct {
@@ -124,7 +131,12 @@ func SaveFileWithProgress(path string, file File, progress func(done, total int)
 		return err
 	}
 	defer os.Remove(out.Name())
-	if err := encode(out, file, progress); err != nil {
+	buffered := bufio.NewWriterSize(out, 1<<20)
+	err = encode(buffered, file, progress)
+	if err == nil {
+		err = buffered.Flush()
+	}
+	if err != nil {
 		_ = out.Close()
 		return err
 	}
@@ -161,10 +173,10 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 		return fmt.Errorf("握手信息过大（%d 字节）", len(metadata))
 	}
 	var flags uint16
-	var screenData []byte
+	var screenBytes countingWriter
 	if len(file.Screen.Shots) > 0 {
-		screenData, err = json.Marshal(file.Screen)
-		if err != nil || len(screenData) > maxScreenBytes || len(file.Screen.Shots) > screenshots.MaxShots {
+		err = writeScreens(&screenBytes, file.Screen)
+		if err != nil || screenBytes > maxScreenBytes || len(file.Screen.Shots) > screenshots.MaxShots {
 			return errors.New("截图数据无法保存或超过上限")
 		}
 		flags = screenFlag
@@ -213,11 +225,11 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	}
 	if flags&screenFlag != 0 {
 		var length [4]byte
-		binary.LittleEndian.PutUint32(length[:], uint32(len(screenData)))
+		binary.LittleEndian.PutUint32(length[:], uint32(screenBytes))
 		if err := writeAll(w, length[:]); err != nil {
 			return err
 		}
-		if err := writeAll(w, screenData); err != nil {
+		if err := writeScreens(w, file.Screen); err != nil {
 			return err
 		}
 	}

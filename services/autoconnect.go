@@ -89,6 +89,7 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 		return errors.New("已有连接或正在等待连接，请先断开")
 	}
 	p.resetEnergyLocked()
+	p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 	p.session.ClearAll()
 	p.captureGeneration++
 	p.exportSessionID = ""

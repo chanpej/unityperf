@@ -368,6 +368,11 @@ export interface Status {
     "unsaved": boolean;
 
     /**
+     * Phone 是当前录制所用的手机，录制时没有连接 ADB 则为空。
+     */
+    "phone": PhoneInfo | null;
+
+    /**
      * HasRaw 表示会话里有可导出的原始 Profiler 数据流。
      */
     "hasRaw": boolean;
@@ -405,6 +410,11 @@ export interface UPACExportInfo {
 export interface UPACExportResult {
     "paths": string[] | null;
     "sessionId": string;
+
+    /**
+     * Warnings lists data that is missing and files saved somewhere else.
+     */
+    "warnings": string[] | null;
 }
 
 export interface WirelessLink {

@@ -136,7 +136,8 @@ func (p *PerfService) freezeExport(selection ExportSelection, expected string) (
 		return upac.File{}, errors.New("录制会话已切换，请重新选择导出内容")
 	}
 	var raw [][]byte
-	var frames []profileframe.Frame
+	var frames, backup []profileframe.Frame
+	rawCovers := p.session.RawCoversFrames()
 	if selection.Frames {
 		raw = p.session.Raw()
 		frames = p.session.RangeFrames(0, p.session.Len())
@@ -180,6 +181,10 @@ func (p *PerfService) freezeExport(selection ExportSelection, expected string) (
 	if len(raw) > 0 {
 		if onlyStreamMetadata(raw) {
 			raw = nil
+		} else if !rawCovers && len(frames) > 0 {
+			// Checking takes a full decode, and the answer is already known.
+			notes = append(notes, "录制超出原始流的保存上限，已保存可见帧、调用树及时间线。")
+			raw = nil
 		} else if err := unityprofiler.CheckFrameWindow(raw, frames); err != nil {
 			if len(frames) == 0 {
 				return upac.File{}, err
@@ -187,7 +192,7 @@ func (p *PerfService) freezeExport(selection ExportSelection, expected string) (
 			notes = append(notes, "原始流与已记录帧不一致，已保存可见帧、调用树及时间线。")
 			raw = nil
 		} else {
-			frames = nil
+			frames, backup = nil, frames
 		}
 	}
 	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 && len(energy.Samples) == 0 && len(screen.Shots) == 0 && len(logs.Entries) == 0 {
@@ -196,7 +201,7 @@ func (p *PerfService) freezeExport(selection ExportSelection, expected string) (
 	if len(frames) > 0 && len(notes) == 0 {
 		notes = []string{"保存了已解析的帧数据；原始 PD3U 数据流不可用。"}
 	}
-	return upac.File{SessionID: sessionID, Logs: logs, Energy: energy, Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Screen: screen}, nil
+	return upac.File{SessionID: sessionID, Logs: logs, Energy: energy, Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Backup: backup, Screen: screen}, nil
 }
 
 type exportPart struct {
@@ -232,7 +237,7 @@ func splitExport(dir, stamp string, capture upac.File, filenames map[string]stri
 		add("energy", "功耗", upac.File{Energy: capture.Energy})
 	}
 	if len(capture.Frames)+len(capture.Raw) > 0 {
-		add("frames", "性能帧", upac.File{Frames: capture.Frames, Raw: capture.Raw, Notes: capture.Notes})
+		add("frames", "性能帧", upac.File{Frames: capture.Frames, Raw: capture.Raw, Backup: capture.Backup, Notes: capture.Notes})
 	}
 	if len(pss) > 0 {
 		add("pss", "PSS", upac.File{Memory: pss})
@@ -255,16 +260,11 @@ func (p *PerfService) ExportCaptureSelected(path string, selection ExportSelecti
 	if strings.EqualFold(filepath.Ext(path), ".data") {
 		return errors.New("请通过「导出 Unity .data」选择 Editor，或保存为 .upac")
 	}
-	recorded := p.recordedData()
-	capture, err := p.freezeExport(selection, "")
+	result, err := p.ExportCaptureReport(path, selection)
 	if err != nil {
 		return err
 	}
-	if err := p.writeExportPart(path, exportPart{path, capture}, 0, 1); err != nil {
-		return err
-	}
-	p.markSaved(recorded, selection)
-	return nil
+	return result.incomplete()
 }
 
 func (p *PerfService) writeExportPart(target string, part exportPart, index, count int) error {
@@ -293,6 +293,8 @@ func (p *PerfService) writeExportPart(target string, part exportPart, index, cou
 type UPACExportResult struct {
 	Paths     []string `json:"paths"`
 	SessionID string   `json:"sessionId"`
+	// Warnings lists data that is missing and files saved somewhere else.
+	Warnings []string `json:"warnings"`
 }
 
 // ExportUPAC selects a directory for split output or a single path for a
@@ -362,22 +364,31 @@ func (p *PerfService) ExportNamedUPAC(target string, selection ExportSelection, 
 		return result, errors.New("所选类型没有可导出的数据")
 	}
 	result.SessionID = capture.SessionID
+	var failures []error
 	for i, part := range parts {
-		part.path, err = reserveExportPath(part.path)
+		reserved, err := reserveExportPath(part.path)
 		if err == nil {
-			result.Paths = append(result.Paths, part.path)
-			err = p.writeExportPart(target, part, i, len(parts))
+			part.path = reserved
+		}
+		// Without a reservation the write fails too and moves to another folder.
+		path, warnings, err := p.saveExportPart(target, part, i, len(parts))
+		if reserved != "" && path != reserved {
+			_ = os.Remove(reserved)
 		}
 		if err != nil {
-			for _, path := range result.Paths {
-				if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
-					err = errors.Join(err, removeErr)
-				}
-			}
-			return UPACExportResult{}, err
+			failures = append(failures, err)
+			result.Warnings = append(result.Warnings, err.Error())
+			continue
 		}
+		result.Paths = append(result.Paths, path)
+		result.Warnings = append(result.Warnings, warnings...)
 	}
-	p.markSaved(recorded, selection)
+	if len(result.Paths) == 0 {
+		return UPACExportResult{}, exportFailed(errors.Join(failures...))
+	}
+	if len(result.Warnings) == 0 {
+		p.markSaved(recorded, selection)
+	}
 	return result, nil
 }
 

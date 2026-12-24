@@ -4,6 +4,7 @@ import (
 	"embed"
 	"log"
 	"runtime"
+	"runtime/debug"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -22,6 +23,9 @@ func init() {
 }
 
 func main() {
+	// The raw stream is up to 1 GiB without pointers: collecting more often is
+	// cheap and keeps the process from growing to twice that.
+	debug.SetGCPercent(50)
 	session := services.NewPerfService()
 	app := application.New(application.Options{
 		Name:        "unityperf",

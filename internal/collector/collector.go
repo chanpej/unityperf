@@ -7,6 +7,7 @@ package collector
 import (
 	"encoding/binary"
 	"math"
+	"runtime/debug"
 	"sort"
 	"sync"
 
@@ -20,7 +21,16 @@ const (
 	DefaultCapacity = 108000
 	// maxRawBytes 限制原始 Profiler 流在内存中的上限（1 GiB）。
 	maxRawBytes = 1 << 30
+	// LoadedFrames 是始终留在内存中的最近帧数。工作线程的时间线最多晚 120 帧才补齐，
+	// 更早的帧不会再变化，可以移到磁盘。
+	LoadedFrames = 240
+	maxSealers   = 3
 )
+
+// Spool 把不再变化的帧移出内存，返回按需读取它的方式。须可并发调用。
+type Spool interface {
+	Store(profileframe.Frame) (profileframe.Detail, error)
+}
 
 // Stats 是当前会话的聚合统计。
 type Stats struct {
@@ -47,6 +57,13 @@ type Session struct {
 	head     int    // 下一个写入位置
 	size     int    // 当前存储帧数
 	total    uint64
+
+	rawTruncated bool
+	spool        Spool
+	spoolFailed  func(error)
+	generation   uint64 // 每次清空或替换时递增，旧帧的写盘结果随之作废。
+	sealed       uint64 // 下一个要写盘的帧，以 total 计数。
+	sealers      int
 }
 
 // NewSession 创建容量为 capacity 的会话；capacity <= 0 时使用 DefaultCapacity。
@@ -56,6 +73,64 @@ func NewSession(capacity int) *Session {
 	}
 	return &Session{
 		frames: make([]profileframe.Frame, capacity),
+	}
+}
+
+// SetSpool 让较旧的帧写入 spool。写入失败时调用 failed，之后的帧留在内存。
+func (s *Session) SetSpool(spool Spool, failed func(error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.spool, s.spoolFailed = spool, failed
+}
+
+func (s *Session) sealPendingLocked() bool {
+	return s.spool != nil && s.total > s.sealed+LoadedFrames
+}
+
+// seal 把较旧的帧逐个写盘，追上进度后退出。
+func (s *Session) seal() {
+	s.mu.Lock()
+	for s.sealPendingLocked() {
+		seq := max(s.sealed, s.total-uint64(s.size))
+		s.sealed = seq + 1
+		slot := seq % uint64(len(s.frames))
+		frame, spool, generation := s.frames[slot], s.spool, s.generation
+		if frame.Detail != nil {
+			continue
+		}
+		s.mu.Unlock()
+		detail, err := spool.Store(frame)
+		s.mu.Lock()
+		if generation != s.generation {
+			continue
+		}
+		if err != nil {
+			failed := s.spoolFailed
+			s.spool = nil
+			if failed != nil {
+				go failed(err)
+			}
+			break
+		}
+		if seq >= s.total-uint64(s.size) {
+			s.frames[slot] = frame.Archived(detail)
+		}
+	}
+	s.sealers--
+	s.mu.Unlock()
+}
+
+// resetFramesLocked 清空所有帧。
+func (s *Session) resetFramesLocked() {
+	released := s.size > 10*LoadedFrames
+	s.head, s.size, s.total, s.sealed = 0, 0, 0, 0
+	s.generation++
+	for i := range s.frames {
+		s.frames[i] = profileframe.Frame{}
+	}
+	if released {
+		// 回收后临时文件才会删除，内存也才会还给系统。
+		go debug.FreeOSMemory()
 	}
 }
 
@@ -83,6 +158,10 @@ func (s *Session) appendFrameLocked(frame profileframe.Frame) {
 		s.size++
 	}
 	s.total++
+	if s.sealPendingLocked() && s.sealers < maxSealers {
+		s.sealers++
+		go s.seal()
+	}
 }
 
 // Len 返回当前保留的帧数。
@@ -103,20 +182,14 @@ func (s *Session) Total() uint64 {
 func (s *Session) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.head, s.size, s.total = 0, 0, 0
-	for i := range s.frames {
-		s.frames[i] = profileframe.Frame{}
-	}
+	s.resetFramesLocked()
 }
 
 // ClearRecordedData starts a new interval with the current Player's stream metadata.
 func (s *Session) ClearRecordedData() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.head, s.size, s.total = 0, 0, 0
-	for i := range s.frames {
-		s.frames[i] = profileframe.Frame{}
-	}
+	s.resetFramesLocked()
 	var context [][]byte
 	var contextBytes int
 	for _, body := range s.raw {
@@ -130,18 +203,15 @@ func (s *Session) ClearRecordedData() {
 			contextBytes += len(body)
 		}
 	}
-	s.raw, s.rawBytes = context, contextBytes
+	s.raw, s.rawBytes, s.rawTruncated = context, contextBytes, false
 }
 
 // ClearAll 清空帧数据与原始 Profiler 流（重新连接时使用）。
 func (s *Session) ClearAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.head, s.size, s.total = 0, 0, 0
-	for i := range s.frames {
-		s.frames[i] = profileframe.Frame{}
-	}
-	s.raw, s.rawBytes = nil, 0
+	s.resetFramesLocked()
+	s.raw, s.rawBytes, s.rawTruncated = nil, 0, false
 	s.header = nil
 }
 
@@ -172,11 +242,8 @@ func (s *Session) ReplaceDetail(frames []protocol.FrameData, hierarchies [][]pro
 func (s *Session) ReplaceFrames(frames []profileframe.Frame) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.head, s.size, s.total = 0, 0, 0
-	for i := range s.frames {
-		s.frames[i] = profileframe.Frame{}
-	}
-	s.raw, s.rawBytes = nil, 0
+	s.resetFramesLocked()
+	s.raw, s.rawBytes, s.rawTruncated = nil, 0, false
 	s.header = nil
 	start := 0
 	if len(frames) > len(s.frames) {
@@ -286,10 +353,9 @@ func (s *Session) appendRawLocked(body []byte) {
 		s.header = make([]byte, len(body))
 		copy(s.header, body)
 	}
-	if s.rawBytes >= maxRawBytes {
-		return
-	}
-	if s.rawBytes+len(body) > maxRawBytes {
+	if s.rawTruncated || s.rawBytes+len(body) > maxRawBytes {
+		// 缺了中间一段的流无法回放，后面的分块也不再保存。
+		s.rawTruncated = true
 		return
 	}
 	cp := make([]byte, len(body))
@@ -302,7 +368,7 @@ func (s *Session) appendRawLocked(body []byte) {
 func (s *Session) SetRaw(chunks [][]byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.raw, s.rawBytes, s.header = nil, 0, nil
+	s.raw, s.rawBytes, s.rawTruncated, s.header = nil, 0, false, nil
 	for _, c := range chunks {
 		s.appendRawLocked(c)
 	}
@@ -327,6 +393,13 @@ func (s *Session) Raw() [][]byte {
 	out := make([][]byte, len(s.raw))
 	copy(out, s.raw)
 	return out
+}
+
+// RawCoversFrames 报告原始流是否可能还原当前全部帧。超出上限或淘汰过旧帧后不可能。
+func (s *Session) RawCoversFrames() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.rawTruncated && s.total == uint64(s.size)
 }
 
 // RawLen 返回已保存的原始分块数（含会话中实际收到的流头）。

@@ -19,7 +19,10 @@ import (
 const testPackageID = "com.company.game"
 
 func newTestService() *PerfService {
-	return NewPerfService()
+	p := NewPerfService()
+	// Never rescue a failed export into the developer's own documents.
+	p.rescueDir = filepath.Join(os.DevNull, "none")
+	return p
 }
 
 func TestFrameTimelineContextUsesPlayerClock(t *testing.T) {

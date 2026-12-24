@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
 )
 
@@ -106,12 +107,8 @@ func (p *PerfService) FrameHeavyProfile(start, end int) (HeavyProfile, error) {
 		functions map[heavyKey]*HeavySample
 	}
 	threads := make(map[string]*threadAggregate)
-	for _, frame := range frames {
-		// Archived frames are read one at a time and not retained.
-		frame, err := p.loadFrame(frame)
-		if err != nil {
-			return HeavyProfile{}, err
-		}
+	// Archived frames are read as they are needed and not retained.
+	err := p.loadFrames(frames, func(frame profileframe.Frame) {
 		for _, thread := range frame.TimelineThreads() {
 			id := thread.ID
 			if id != "main" {
@@ -124,6 +121,9 @@ func (p *PerfService) FrameHeavyProfile(start, end int) (HeavyProfile, error) {
 			}
 			aggregate.root.add(thread.Samples, aggregate.functions)
 		}
+	})
+	if err != nil {
+		return HeavyProfile{}, err
 	}
 	for id, thread := range threads {
 		functions := make([]*HeavySample, 0, len(thread.functions))

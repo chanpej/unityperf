@@ -229,6 +229,14 @@ export function ExportCapture(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * ExportCaptureReport saves to an explicit path and reports missing data in
+ * the result. Paths names another folder if the requested one is unusable.
+ */
+export function ExportCaptureReport(path: string, selection: $models.ExportSelection): $CancellablePromise<$models.UPACExportResult> {
+    return $Call.ByID(3727192106, path, selection);
+}
+
+/**
  * ExportCaptureSelected keeps the legacy explicit-path API and CLI semantics.
  */
 export function ExportCaptureSelected(path: string, selection: $models.ExportSelection): $CancellablePromise<void> {

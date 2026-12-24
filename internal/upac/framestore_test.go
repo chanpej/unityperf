@@ -58,13 +58,13 @@ func TestOpenFileLoadsFramesConcurrently(t *testing.T) {
 		})
 	}
 	group.Wait()
-	store := opened.Frames[0].Detail.(*frameRef).store
+	cache := opened.Frames[0].Detail.(*frameRef).store.cache
 	total := 0
-	for _, entry := range store.cache {
+	for _, entry := range cache.frames {
 		total += entry.bytes
 	}
-	if len(store.cache) > maxCachedFrames || total != store.cachedBytes {
-		t.Fatalf("cache holds %d frames, %d bytes recorded as %d", len(store.cache), total, store.cachedBytes)
+	if len(cache.frames) > maxCachedFrames || total != cache.bytes {
+		t.Fatalf("cache holds %d frames, %d bytes recorded as %d", len(cache.frames), total, cache.bytes)
 	}
 }
 

@@ -1,3 +1,5 @@
+import type { PhoneInfo } from '../bindings/unityperf/services/models';
+
 // 与 Go 后端结构对应的前端类型（结构化兼容 bindings 生成的类）。
 
 export interface FrameData {
@@ -176,6 +178,8 @@ export interface Status {
   connecting?: boolean;
   /** 有实时录制还没有完整导出，新建连接会清空它。 */
   unsaved?: boolean;
+  /** 当前录制所用的手机，录制时没有连接 ADB 则为空。 */
+  phone?: PhoneInfo | null;
   /** 游戏把 Profiler 连接掐掉后，正在等回到前台自动重连。 */
   reconnecting?: boolean;
   /** 会话里是否有可导出的原始 Profiler 数据流。 */

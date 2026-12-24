@@ -157,22 +157,29 @@ func TestCustomUPACNames(t *testing.T) {
 	}
 }
 
-func TestUPACSplitRollsBackNewOutputsOnly(t *testing.T) {
+func TestUPACSplitKeepsGoodPartsWhenOneFails(t *testing.T) {
 	p := newTestService()
 	defer p.ServiceShutdown()
 	p.memoryEntries = []upac.MemoryEntry{{Source: "snap", Data: []byte("test"), Thumbnail: []byte("thumb")}}
 	p.playerLogs.track.Entries = []upac.UnityLog{{Text: "broken entry without a cursor"}}
 	dir := t.TempDir()
 	info := p.UPACExportInfo()
-	if _, err := p.ExportUPAC(dir, info.Available, true, info.Stamp, info.Revision); err == nil {
-		t.Fatal("export should fail")
+	r, err := p.ExportUPAC(dir, info.Available, true, info.Stamp, info.Revision)
+	if err != nil || len(r.Paths) != 1 || len(r.Warnings) == 0 {
+		t.Fatal(r, err)
 	}
-	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
 		t.Fatal(files, err)
 	}
-	info.Available.Logs = false
-	r, err := p.ExportUPAC(dir, info.Available, true, info.Stamp, info.Revision)
-	if err != nil || len(r.Paths) != 1 {
-		t.Fatal(r, err)
+	if !p.Status().Unsaved {
+		t.Fatal("an incomplete export counts as saved")
+	}
+	// Nothing else to save: report the failure and leave no empty file.
+	info.Available = ExportSelection{Logs: true}
+	if _, err := p.ExportUPAC(dir, info.Available, true, info.Stamp, info.Revision); err == nil || !strings.Contains(err.Error(), "不要关闭") {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatal(files, err)
 	}
 }

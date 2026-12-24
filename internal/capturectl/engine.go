@@ -566,19 +566,28 @@ func saveUPAC(p *services.PerfService, path, include string, split bool) (any, e
 	// Reserve the filename without overwriting an existing archive. UPAC writes
 	// to a sibling temp file and renames it over our own empty reservation.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
+	if errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
-	if err = f.Close(); err == nil {
-		err = p.ExportCaptureSelected(path, tracks)
+	if err == nil {
+		_ = f.Close()
 	}
+	// If the location is unusable, the export moves to another folder.
+	result, err := p.ExportCaptureReport(path, tracks)
 	if err != nil {
 		_ = os.Remove(path)
 		return nil, err
 	}
-	info, err := os.Stat(path)
+	if result.Paths[0] != path {
+		_ = os.Remove(path)
+	}
+	info, err := os.Stat(result.Paths[0])
 	if err != nil {
 		return nil, err
 	}
-	return Args{"path": path, "bytes": info.Size()}, nil
+	reply := Args{"path": result.Paths[0], "bytes": info.Size()}
+	if len(result.Warnings) > 0 {
+		reply["warnings"] = result.Warnings
+	}
+	return reply, nil
 }

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
 	"strconv"
@@ -71,6 +72,67 @@ func readPhone(d adbforward.Device, output string) PhoneInfo {
 	return phone
 }
 
+type phoneChip struct {
+	soc, gpu string
+	attempts int
+}
+
+const chipProbe = `echo "soc=$(getprop ro.soc.manufacturer) $(getprop ro.soc.model)"; echo "platform=$(getprop ro.board.platform)"; grep -m1 '^Hardware' /proc/cpuinfo; dumpsys SurfaceFlinger | grep -m1 'GLES:'`
+
+// phoneChip reads the chip once per handset. The inventory is polled while a
+// game is being profiled, and dumpsys is too expensive to repeat.
+func (p *PerfService) phoneChip(run adbforward.Runner, serial, id string) phoneChip {
+	if id == "" || id == "unknown" {
+		id = serial
+	}
+	p.chipMu.Lock()
+	defer p.chipMu.Unlock()
+	chip := p.chips[id]
+	if (chip.soc != "" && chip.gpu != "") || chip.attempts >= 2 {
+		return chip
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	out, _ := run(ctx, "-s", serial, "shell", chipProbe)
+	next := parsePhoneChip(out)
+	next.attempts = chip.attempts + 1
+	if p.chips == nil {
+		p.chips = make(map[string]phoneChip)
+	}
+	p.chips[id] = next
+	return next
+}
+
+func parsePhoneChip(output string) (chip phoneChip) {
+	var hardware, platform string
+	for line := range strings.Lines(output) {
+		line = strings.TrimSpace(line)
+		if value, ok := strings.CutPrefix(line, "soc="); ok {
+			maker, model, _ := strings.Cut(value, " ")
+			if maker == "QTI" {
+				maker = "Qualcomm"
+			}
+			// Android 12 and later. Older versions leave both empty.
+			if model = strings.TrimSpace(model); model != "" && model != "unknown" {
+				chip.soc = strings.TrimSpace(strings.TrimPrefix(maker, "unknown") + " " + model)
+			}
+		} else if value, ok := strings.CutPrefix(line, "platform="); ok {
+			platform = value
+		} else if strings.HasPrefix(line, "Hardware") {
+			_, value, _ := strings.Cut(line, ":")
+			hardware = strings.TrimSpace(strings.Replace(value, "Qualcomm Technologies, Inc", "Qualcomm", 1))
+		} else if _, value, ok := strings.Cut(line, "GLES:"); ok {
+			// "Qualcomm, Adreno (TM) 616, OpenGL ES 3.2 V@0502.0"
+			if fields := strings.Split(value, ","); len(fields) >= 2 {
+				name := strings.Join(strings.Fields(strings.ReplaceAll(fields[1], "(TM)", "")), " ")
+				chip.gpu = strings.TrimSpace(strings.TrimSpace(fields[0]) + " " + name)
+			}
+		}
+	}
+	chip.soc = cmp.Or(chip.soc, hardware, platform)
+	return chip
+}
+
 func (p *PerfService) ConnectedPhones() PhoneInventory {
 	p.mu.Lock()
 	run := p.adbRun
@@ -108,6 +170,10 @@ func (p *PerfService) ConnectedPhones() PhoneInventory {
 		phone := readPhone(d, out)
 		_, id, found := strings.Cut(out, "hardware-id=")
 		id = strings.TrimSpace(id)
+		if out != "" {
+			chip := p.phoneChip(run, d.Serial, id)
+			phone.SoC, phone.GPU = chip.soc, chip.gpu
+		}
 		if found && id != "" && id != "unknown" {
 			if idx, ok := byID[id]; ok {
 				prev := result.Devices[idx]

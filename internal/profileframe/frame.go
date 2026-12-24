@@ -29,6 +29,12 @@ type Detail interface {
 	Load() (Frame, error)
 }
 
+// Archived returns the frame without its sample trees, which detail can load.
+func (frame Frame) Archived(detail Detail) Frame {
+	frame.MainThread, frame.Timeline, frame.Detail = nil, nil, detail
+	return frame
+}
+
 // Load returns the frame with its sample trees in memory.
 func (frame Frame) Load() (Frame, error) {
 	if frame.Detail == nil {

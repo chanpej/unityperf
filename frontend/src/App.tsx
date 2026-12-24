@@ -21,6 +21,7 @@ import { ErrorPopup } from './components/ErrorPopup';
 import { UnsavedDialog } from './components/UnsavedDialog';
 import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
 import { ConnectPage } from './components/ConnectPage';
+import { DeviceInfo } from './components/DeviceInfo';
 import { FrameTable } from './components/FrameTable';
 import { ProfilerView, type FrameFocus } from './components/ProfilerView';
 import { StatusBar } from './components/StatusBar';
@@ -276,7 +277,7 @@ function App() {
         } else if (plan && exportOptions) {
           const result = await api.exportUPAC(path, plan.selection, plan.split, exportOptions.stamp, exportOptions.revision, plan.splitNames);
           const paths = result.paths ?? [];
-          setSaveProgress({ path: paths[0] ?? path, percent: 100, paths });
+          setSaveProgress({ path: paths[0] ?? path, percent: 100, paths, warnings: result.warnings ?? [] });
         }
       } catch (err) {
         setSaveProgress(null);
@@ -382,7 +383,7 @@ function App() {
         <div className="session-label">
           <button className="tool-icon" aria-label="打开录制文件" title="打开录制文件" onClick={onImport} disabled={busy}><FolderOpen size={18}/></button>
           <div><strong title={fileTitle || deviceName}>{fileTitle || (status.connected ? deviceName : '性能分析')}</strong>
-            <small>{fileTitle ? '离线回放' : status.connected ? recording ? '正在录制' : '已暂停' : status.reconnecting ? '等待连接' : 'Unity 2022'}</small>
+            <small><span>{fileTitle ? '离线回放' : status.connected ? recording ? '正在录制' : '已暂停' : status.reconnecting ? '等待连接' : 'Unity 2022'}</span><DeviceInfo status={status} /></small>
           </div>
           {fileTitle && <button type="button" className="btn return-live" disabled={busy} onClick={onReturnToLive}
             title={status.connected ? '退出回放并开始新的实时录制' : '退出回放并回到实时概览'}>

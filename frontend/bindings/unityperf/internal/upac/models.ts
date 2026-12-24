@@ -12,6 +12,12 @@ export interface PhoneInfo {
     "android": string;
     "sdk": string;
     "abi": string;
+
+    /**
+     * Empty in recordings made before v0.2.9.
+     */
+    "soc": string;
+    "gpu": string;
     "screen": string;
     "memory": string;
     "ip": string;

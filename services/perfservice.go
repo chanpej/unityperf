@@ -94,6 +94,8 @@ type Status struct {
 	Connecting bool `json:"connecting"`
 	// Unsaved 表示有实时录制还没有完整导出，新建连接会清空它。
 	Unsaved bool `json:"unsaved"`
+	// Phone 是当前录制所用的手机，录制时没有连接 ADB 则为空。
+	Phone *PhoneInfo `json:"phone"`
 	// HasRaw 表示会话里有可导出的原始 Profiler 数据流。
 	HasRaw      bool   `json:"hasRaw"`
 	LogCount    int    `json:"logCount"`
@@ -127,6 +129,10 @@ type PerfService struct {
 	captureGeneration uint64
 	exportSessionID   string
 	savedData         recordedData
+	spoolDir          string // Empty means the system's temporary folder.
+	rescueDir         string // Empty means the user's documents.
+	chipMu            sync.Mutex
+	chips             map[string]phoneChip
 	memoryEntries     []upac.MemoryEntry
 	archiveNotes      []string
 	historyInstance   string
@@ -468,6 +474,7 @@ func (p *PerfService) connectTCP(ctx context.Context, host string, port int, tra
 	}
 	if fresh {
 		p.resetEnergyLocked()
+		p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 		p.session.ClearAll()
 		p.captureGeneration++
 		p.exportSessionID = ""
@@ -624,6 +631,7 @@ func (p *PerfService) Status() Status {
 	lastErr := p.lastErr
 	reconnecting := p.reconnecting
 	connecting := p.connectCancel != nil
+	phone := p.capturePhone
 	recorded := p.recordedDataLocked()
 	unsaved := sourceFile == "" && !recorded.empty() && recorded != p.savedData
 	p.mu.Unlock()
@@ -656,6 +664,7 @@ func (p *PerfService) Status() Status {
 		Reconnecting:               reconnecting,
 		Connecting:                 connecting,
 		Unsaved:                    unsaved,
+		Phone:                      phone,
 		HasRaw:                     p.session.Len() > 0 && p.session.RawLen() > 0,
 	}
 }
@@ -707,6 +716,7 @@ func (p *PerfService) ReturnToLive() {
 
 func (p *PerfService) clearLocked() {
 	connected := p.client.Connected()
+	p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 	p.session.ClearAll()
 	p.captureGeneration++
 	p.exportSessionID = ""
@@ -997,7 +1007,7 @@ func (p *PerfService) importUPPC(path string) (int, error) {
 
 func (p *PerfService) importRawPD3U(path, fileName string, file upac.File, last *time.Time) (int, error) {
 	raw := file.Raw
-	frames, err := unityprofiler.ReplayFramesWithProgress(raw, func(done, total int) {
+	frames, err := p.replayFrames(raw, func(done, total int) {
 		p.emitImportProgress(fileName, "parse", done, total, false, last)
 	})
 	if err != nil {
@@ -1051,6 +1061,7 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 		p.mu.Unlock()
 		return 0, errors.New("请先保存并清空当前会话，再打开示例")
 	}
+	p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 	p.session.ReplaceFrames(file.Frames)
 	if len(file.Raw) > 0 {
 		p.session.SetRaw(file.Raw)
