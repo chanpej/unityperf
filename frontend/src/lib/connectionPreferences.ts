@@ -1,4 +1,3 @@
-export type ConnectionMode = 'mini' | 'app';
 type Setting = 'mode' | 'appIP' | 'wirelessAddress' | 'connectPhoneIP';
 
 export function readSetting(key: Setting): string | undefined {
@@ -13,6 +12,6 @@ export function writeSetting(key: Setting, value: string) {
   } catch { /* Keep the current window usable when storage is unavailable. */ }
 }
 
-export function loadMode(): ConnectionMode {
-  return readSetting('mode') === 'app' ? 'app' : 'mini';
-}
+/** 启动时是否自动监听小游戏。沿用旧版「小程序 / App」模式的存储，升级后行为不变。 */
+export const loadListening = () => readSetting('mode') !== 'app';
+export const saveListening = (on: boolean) => writeSetting('mode', on ? 'mini' : 'app');

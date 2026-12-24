@@ -8,7 +8,7 @@ const returnToLive = vi.hoisted(() => vi.fn(async () => { state.source = ''; }))
 const control = vi.hoisted(() => ({on:vi.fn(),off:vi.fn()}));
 vi.mock('@wailsio/runtime', () => ({ Window: { IsMaximised: async () => false }, Events:{On:control.on.mockImplementation(()=>control.off)} }));
 vi.mock('../lib/captureDialog', () => ({ captureDialogs: { open: async () => 'B.upac' } }));
-vi.mock('./ConnectBar', () => ({ ConnectBar: () => null }));
+vi.mock('./ConnectPage', () => ({ ConnectPage: () => null }));
 vi.mock('../../bindings/unityperf/services/perfservice', () => ({
   MemorySnapshotLibrary: async () => ({ records: [] }),
 }));

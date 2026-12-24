@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    DeviceGames,
     EnergyView,
     ExportProgressEvent,
     ExportSelection,
@@ -17,6 +18,7 @@ export type {
     IOSLogBatch,
     IOSReportPreview,
     ImportProgressEvent,
+    LANGame,
     LogCopyResult,
     LogDirectory,
     LogFileEntry,

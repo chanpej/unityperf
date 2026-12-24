@@ -178,6 +178,21 @@ export function DisconnectWirelessADB(serial: string): $CancellablePromise<void>
 }
 
 /**
+ * DiscoverDeviceGames looks for running Unity development builds over ADB.
+ */
+export function DiscoverDeviceGames(): $CancellablePromise<$models.DeviceGames[] | null> {
+    return $Call.ByID(2752627792);
+}
+
+/**
+ * DiscoverLANGames listens for Player announcements, which arrive about once a
+ * second. Routers that filter multicast hide them.
+ */
+export function DiscoverLANGames(): $CancellablePromise<$models.LANGame[] | null> {
+    return $Call.ByID(2255219861);
+}
+
+/**
  * DiscoverPlayers 列出 USB 上可通过 adb forward 连接的设备（不含 Wi‑Fi 组播）。
  */
 export function DiscoverPlayers(): $CancellablePromise<unityprofiler$0.PlayerInfo[] | null> {

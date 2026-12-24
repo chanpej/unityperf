@@ -20,7 +20,7 @@ import { AppDialog } from './components/AppDialog';
 import { ErrorPopup } from './components/ErrorPopup';
 import { UnsavedDialog } from './components/UnsavedDialog';
 import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
-import { ConnectBar } from './components/ConnectBar';
+import { ConnectPage } from './components/ConnectPage';
 import { FrameTable } from './components/FrameTable';
 import { ProfilerView, type FrameFocus } from './components/ProfilerView';
 import { StatusBar } from './components/StatusBar';
@@ -50,10 +50,9 @@ const emptyStatus: Status = {
 
 const windowControls = createWindowControls(Window as unknown as import('./lib/window').WindowAPI);
 
-import { loadMode, readSetting, writeSetting, type ConnectionMode } from './lib/connectionPreferences';
+import { loadListening, readSetting, saveListening, writeSetting } from './lib/connectionPreferences';
 
 function App() {
-  const [mode, setMode] = useState(loadMode);
   const started = useRef(false);
   const [framesOpen, setFramesOpen] = useState(false);
   const [status, setStatus] = useState<Status>(emptyStatus);
@@ -166,11 +165,7 @@ function App() {
     void guard(async () => {
       await api.setConnectPhoneIP(readSetting('connectPhoneIP') ?? '');
       const current = await api.status();
-      if (current.connected || current.reconnecting) {
-        const activeMode = current.transport === 'autoconnect' ? 'mini' : 'app';
-        setMode(activeMode);
-        writeSetting('mode', activeMode);
-      } else if (loadMode() === 'mini' && !current.unsaved) {
+      if (!current.connected && !current.reconnecting && !current.unsaved && loadListening()) {
         await api.startAutoconnect(37100);
       }
     });
@@ -202,20 +197,6 @@ function App() {
       setPhonesRevision((v) => v + 1);
     }
   };
-  const wirelessButton = (serial: string) => <button key={serial} type="button" className="btn" disabled={closingADB !== ''}
-    title={`执行 adb disconnect ${serial}，正在使用它的采集会停止，USB 连接不受影响`} onClick={() => void disconnectWirelessADB(serial)}>
-    <Unplug size={15} aria-hidden/>{closingADB === serial ? '正在断开…' : '断开无线 ADB'}
-  </button>;
-
-  const changeMode = (next: ConnectionMode) => {
-    if (next === mode || busy) return;
-    void guard(async () => {
-      await api.disconnect();
-      setMode(next);
-      writeSetting('mode', next);
-    });
-  };
-
   const onPackageIdChange = useCallback((value: string) => {
     setPackageId(value);
     savePackageId(value);
@@ -348,7 +329,6 @@ function App() {
         if (reset) {
           setFrameFocus(undefined);
           setLoadRevision(v=>v+1);
-          if (next.connected || next.reconnecting) setMode(next.transport==='autoconnect'?'mini':'app');
         }
         if (memory) window.dispatchEvent(new Event(snapshotCaptured));
         if (gpu) window.dispatchEvent(new Event('unityperf-gpu-refresh'));
@@ -370,6 +350,7 @@ function App() {
     if (next === '概览' || next === '多轨') setAnalysisPage(next);
     setSection(next);
   };
+  const miniGame = status.transport === 'autoconnect';
   const active = section === '概览' || section === '多轨';
   const deviceName = status.connected ? (status.device.deviceModel || '已连接')
     : status.connecting ? '正在连接…' : status.reconnecting && status.transport !== 'autoconnect' ? '等待游戏恢复' : '设备连接';
@@ -429,36 +410,25 @@ function App() {
         <div className="app-main">
         {section==='设备' && <section className="workspace-page devices">
           <div className="page-head"><h1>设备连接</h1><span>Unity 2022 Development Build</span></div>
-          <ConnectBar onConnectPhoneIP={async ip => { await api.setConnectPhoneIP(ip); writeSetting('connectPhoneIP', ip); }} phones={phones} mode={mode} onModeChange={changeMode}
-            status={status}
-            busy={busy}
-            packageId={packageId}
-            onPackageIdChange={onPackageIdChange}
-            onDisconnect={() => void disconnect()} disconnecting={disconnecting}
-            onUSB={() => void beforeConnect(() => void connect(() => api.connectUSB('', packageId.trim())))}
-            onDirect={(host) => void beforeConnect(() => void connect(() => api.connectDirect(host)))}
-            onAutoconnect={() => void beforeConnect(() => void guard(async () => {
+          <ConnectPage status={status} busy={busy} disconnecting={disconnecting} phones={phones} packageId={packageId}
+            addresses={autoconnectAddresses} findDeviceGames={api.deviceGames} findLANGames={api.lanGames}
+            onConnectADB={(serial, pkg) => void beforeConnect(() => {
+              onPackageIdChange(pkg);
+              void connect(() => api.connectUSB(serial, pkg));
+            })}
+            onConnectIP={(host, port) => void beforeConnect(() => void connect(() => api.connectDirect(host, port)))}
+            onListen={() => void beforeConnect(() => void guard(async () => {
               await api.startAutoconnect(37100);
+              saveListening(true);
               setLoadRevision(v => v+1);
             }))}
-            autoconnectAddresses={autoconnectAddresses}
-            onClear={onClear}
+            onDisconnect={() => {
+              if (status.reconnecting && status.transport === 'autoconnect') saveListening(false);
+              void disconnect();
+            }}
+            onDisconnectWireless={(serial) => void disconnectWirelessADB(serial)} closingWireless={closingADB}
+            onConnectPhoneIP={async ip => { await api.setConnectPhoneIP(ip); writeSetting('connectPhoneIP', ip); }}
           />
-          <div className="connected-list">
-            <h2>在线 ADB 设备 <small>{phones?.devices.length ?? 0}</small></h2>
-            {phones?.devices.map(phone=><div key={phone.serial} className="device-line">
-              <Smartphone size={29} strokeWidth={1.55}/><div><strong>{phone.brand} {phone.model || phone.serial}</strong><small>Android {phone.android} · {phone.abi}</small></div>
-              <div><span>屏幕</span><strong>{phone.screen || '未知'}</strong></div>
-              <div><span>无线地址</span><strong>{phone.endpoint || '未知'}</strong></div>
-              <div><span>设备标识</span><strong title={phone.serial}>{phone.serial}</strong></div>
-              <div className="device-actions">{phones.wireless?.filter(link => link.phone === phone.serial).map(link => wirelessButton(link.serial))}</div>
-            </div>)}
-            {phones?.wireless?.filter(link => !link.phone).map(link=><div key={link.serial} className="device-line is-offline">
-              <Smartphone size={29} strokeWidth={1.55}/><div><strong>{link.serial}</strong><small>无线 ADB · {link.online ? '未读到设备信息' : '离线或未授权'}</small></div>
-              <div className="device-actions">{wirelessButton(link.serial)}</div>
-            </div>)}
-            {!phones?.devices.length && !phones?.wireless?.length && <p>{phones?.error || '暂无在线设备。请连接已授权 USB 调试的手机，或通过局域网直连。'}</p>}
-          </div>
         </section>}
         {section==='内存' && <section className="workspace-page memory-page">
           <div className="page-head"><h1>内存快照</h1>
@@ -466,7 +436,7 @@ function App() {
               <button className="btn" disabled={busy} onClick={()=>guard(async()=>{
                 await api.capturePSS(); window.dispatchEvent(new Event(snapshotCaptured));
               })}>采集 PSS</button>
-              <MemoryCaptureButton connected={status.connected} miniGame={mode==='mini'}/>
+              <MemoryCaptureButton connected={status.connected} miniGame={miniGame}/>
             </>}
           </div>
           <MemoryWindow embedded/>
@@ -497,14 +467,14 @@ function App() {
             <button aria-pressed={logTab==='ios'} onClick={()=>setLogTab('ios')}>iOS 日志</button>
             <button aria-pressed={logTab==='files'} onClick={()=>setLogTab('files')}>日志文件</button>
           </div></div>
-          {logTab==='files' ? <LogFiles phones={phones?.devices ?? []} miniGame={mode==='mini'} packageId={packageId}/>
+          {logTab==='files' ? <LogFiles phones={phones?.devices ?? []} miniGame={miniGame} packageId={packageId}/>
             : logTab==='ios' ? <IOSLogView/>
             : logTab==='adb' ? <ADBLogView phones={phones?.devices ?? []} read={api.adbLogTail}/>
             : <UnityLogView key={loadRevision} fetchLogs={api.playerLogs} clearLogs={api.clearPlayerLogs}
-                replay={!!status.sourceFile} dropped={status.logsDropped} miniGame={status.transport==='autoconnect'}/>}
+                replay={!!status.sourceFile} dropped={status.logsDropped} miniGame={miniGame}/>}
         </section>}
         <div className="analysis-host" hidden={!active}>
-          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} replay={!!status.sourceFile} miniGame={mode === 'mini'}
+          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} replay={!!status.sourceFile} miniGame={miniGame}
             overview={analysisPage==='概览' ? { onExample:showExample,onImport,onAdvanced:()=>navigate('多轨'),
               onConnect:()=>setSection('设备'),connected:status.connected,busy,replay:!!status.sourceFile } : undefined}
             revision={status.totalFrames}

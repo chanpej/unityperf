@@ -17,6 +17,24 @@ import * as protocol$0 from "../internal/protocol/models.js";
 // @ts-ignore: Unused imports
 import * as upac$0 from "../internal/upac/models.js";
 
+/**
+ * DeviceGames lists what one ADB device could be profiled for.
+ */
+export interface DeviceGames {
+    "serial": string;
+
+    /**
+     * Packages are running Unity development builds, found by their sockets.
+     */
+    "packages": string[] | null;
+
+    /**
+     * Foreground is set instead when the phone does not let ADB list sockets.
+     * It is only a guess: the app may not be a Unity development build.
+     */
+    "foreground": string;
+}
+
 export interface EnergyView {
     "source": string;
     "historyMaxMs": number;
@@ -101,6 +119,16 @@ export interface ImportProgressEvent {
     "total": number;
     "percent": number;
     "fileName": string;
+}
+
+/**
+ * LANGame is a Player that announced itself on the local network.
+ */
+export interface LANGame {
+    "host": string;
+    "port": number;
+    "name": string;
+    "device": string;
 }
 
 export interface LogCopyResult {
