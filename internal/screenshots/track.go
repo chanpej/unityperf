@@ -10,7 +10,9 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,7 +20,12 @@ import (
 	"unityperf/internal/procutil"
 )
 
-const MaxShots = 1440
+const (
+	// MaxShots covers 30 minutes at the streaming rate, like the frame buffer.
+	MaxShots = 14400
+	// maxTrackBytes bounds memory if the pictures are unusually detailed.
+	maxTrackBytes = 352 << 20
+)
 
 type Shot struct {
 	Epoch     int
@@ -31,6 +38,8 @@ type Shot struct {
 type Track struct {
 	Offsets map[int]int64
 	Shots   []Shot
+
+	bytes int // Of the shots added by Append.
 }
 
 func (track *Track) Observe(epoch int, hostNS, playerEndNS int64) {
@@ -46,12 +55,49 @@ func (track *Track) Observe(epoch int, hostNS, playerEndNS int64) {
 	}
 }
 
+// Append never changes shots already in the slice, so a copy of the Track stays
+// valid while recording continues.
 func (track *Track) Append(shot Shot) {
-	if len(track.Shots) == MaxShots {
-		copy(track.Shots, track.Shots[1:])
-		track.Shots = track.Shots[:MaxShots-1]
+	if len(track.Shots) >= MaxShots || track.bytes > maxTrackBytes {
+		track.thin()
 	}
 	track.Shots = append(track.Shots, shot)
+	track.bytes += len(shot.JPEG)
+}
+
+// thin drops up to a quarter of the shots where they are densest. Long
+// recordings lose detail evenly instead of losing their beginning.
+func (track *Track) thin() {
+	shots := track.Shots
+	gap := func(i int) int64 {
+		if i == 0 || i == len(shots)-1 || shots[i-1].Epoch != shots[i+1].Epoch {
+			return math.MaxInt64
+		}
+		return shots[i+1].TimeNS - shots[i-1].TimeNS
+	}
+	gaps := make([]int64, len(shots))
+	for i := range shots {
+		gaps[i] = gap(i)
+	}
+	slices.Sort(gaps)
+	remove := max(1, len(shots)/4)
+	limit := gaps[min(remove, len(gaps)-1)]
+	kept := make([]Shot, 0, max(MaxShots, len(shots)))
+	track.bytes = 0
+	previous := false
+	for i, shot := range shots {
+		drop := remove > 0 && !previous && gap(i) <= limit && gap(i) != math.MaxInt64
+		// Without a neighbour on both sides anywhere, the oldest has to go.
+		drop = drop || (i == 0 && gaps[0] == math.MaxInt64)
+		previous = drop
+		if drop {
+			remove--
+			continue
+		}
+		kept = append(kept, shot)
+		track.bytes += len(shot.JPEG)
+	}
+	track.Shots = kept
 }
 
 func (track Track) Nearest(epoch int, playerNS int64) (Shot, int64, bool) {

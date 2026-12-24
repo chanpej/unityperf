@@ -59,7 +59,8 @@ func TestStreamFromAndroid(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Second)
 	defer cancel()
 	var shots []Shot
-	if received := Stream(ctx, serial, func(shot Shot) bool {
+	recorder := NewRecorder(serial)
+	if received := recorder.Stream(ctx, func(shot Shot) bool {
 		shots = append(shots, shot)
 		return len(shots) < 24
 	}); !received || len(shots) < 10 {
@@ -69,8 +70,8 @@ func TestStreamFromAndroid(t *testing.T) {
 		if _, err := jpeg.DecodeConfig(bytes.NewReader(shot.JPEG)); err != nil || !shot.Streamed {
 			t.Fatalf("shot %d is invalid: %v", index, err)
 		}
-		if index > 0 && shot.TimeNS-shots[index-1].TimeNS < int64(streamInterval) {
-			t.Fatal("stream exceeded the retained frame rate")
+		if index > 0 && shot.TimeNS <= shots[index-1].TimeNS {
+			t.Fatal("shots are out of order")
 		}
 	}
 	duration := time.Duration(shots[len(shots)-1].TimeNS - shots[0].TimeNS)
@@ -78,5 +79,5 @@ func TestStreamFromAndroid(t *testing.T) {
 	for index := 1; index < len(shots); index++ {
 		largestGap = max(largestGap, time.Duration(shots[index].TimeNS-shots[index-1].TimeNS))
 	}
-	t.Logf("%d screenshots in %v, %.1f frames/s, largest gap %v", len(shots), duration, float64(len(shots)-1)/duration.Seconds(), largestGap)
+	t.Logf("%s: %d screenshots in %v, %.1f frames/s, largest gap %v", recorder.Mode(), len(shots), duration, float64(len(shots)-1)/duration.Seconds(), largestGap)
 }

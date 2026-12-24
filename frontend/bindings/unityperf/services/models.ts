@@ -256,6 +256,7 @@ export interface ScreenFilmstrip {
     "enabled": boolean;
     "available": boolean;
     "error": string;
+    "mode": string;
     "thumbnails": ScreenThumbnail[] | null;
     "selected": ScreenThumbnail | null;
 }

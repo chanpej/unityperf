@@ -21,6 +21,7 @@ type screenState struct {
 	runID     uint64
 	revision  uint64
 	lastError string
+	mode      string
 }
 
 type ScreenThumbnail struct {
@@ -37,6 +38,7 @@ type ScreenFilmstrip struct {
 	Enabled         bool              `json:"enabled"`
 	Available       bool              `json:"available"`
 	Error           string            `json:"error"`
+	Mode            string            `json:"mode"`
 	Thumbnails      []ScreenThumbnail `json:"thumbnails"`
 	Selected        *ScreenThumbnail  `json:"selected"`
 }
@@ -69,6 +71,7 @@ func (p *PerfService) setScreenCapture(enabled bool, endpoint string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.screen.cancel = cancel
 	p.screen.lastError = ""
+	p.screen.mode = ""
 	p.screen.runID++
 	go p.captureScreen(ctx, p.screen.runID, p.adbRun, p.usbSerial, endpoint, p.liveHost)
 	return nil
@@ -91,15 +94,17 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 	}
 	ticker := time.NewTicker(1500 * time.Millisecond)
 	defer ticker.Stop()
-	tryStream := true
-	failures := 0
+	recorder := screenshots.NewRecorder(serial)
+	var retryStream time.Time
+	var backoff screenshots.Backoff
+	failures, lastEpoch := 0, 0
 	for {
 		p.mu.Lock()
 		epoch, revision := p.screen.epoch, p.screen.revision
 		active := p.recording && p.connectedLocked() && epoch > 0
 		p.mu.Unlock()
 		if active && ctx.Err() == nil {
-			store := func(shot screenshots.Shot) bool {
+			store := func(shot screenshots.Shot, mode string) bool {
 				p.mu.Lock()
 				defer p.mu.Unlock()
 				if ctx.Err() != nil || p.screen.epoch != epoch || p.screen.revision != revision || !p.recording {
@@ -107,13 +112,23 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 				}
 				shot.Epoch = epoch
 				p.screen.track.Append(shot)
+				p.screen.mode = mode
 				return true
 			}
-			if tryStream {
-				tryStream = screenshots.Stream(ctx, serial, store)
-				if tryStream || ctx.Err() != nil {
+			if epoch != lastEpoch {
+				// The Player reconnected, so earlier failures no longer count.
+				lastEpoch, retryStream = epoch, time.Time{}
+				backoff.Reset()
+				recorder = screenshots.NewRecorder(serial)
+			}
+			// A stream can fail for a moment, for example when the cable is
+			// touched. Single screenshots bridge the time until the next try.
+			if !time.Now().Before(retryStream) {
+				if recorder.Stream(ctx, func(shot screenshots.Shot) bool { return store(shot, recorder.Mode()) }) {
+					backoff.Reset()
 					continue
 				}
+				retryStream = time.Now().Add(backoff.Next())
 			}
 			captureCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			shot, err := screenshots.Capture(captureCtx, serial)
@@ -129,7 +144,7 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 				}
 			} else {
 				failures = 0
-				store(shot)
+				store(shot, screenshots.ModeSingle)
 			}
 		}
 		select {
@@ -206,13 +221,13 @@ func (p *PerfService) resetScreenLocked(stop bool) {
 }
 
 func (p *PerfService) screenTrackLocked() screenshots.Track {
-	return screenshots.Track{Offsets: maps.Clone(p.screen.track.Offsets), Shots: slices.Clone(p.screen.track.Shots)}
+	return screenshots.Track{Offsets: maps.Clone(p.screen.track.Offsets), Shots: slices.Clip(p.screen.track.Shots)}
 }
 
 func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstrip {
 	p.mu.Lock()
 	track := p.screenTrackLocked()
-	result := ScreenFilmstrip{Enabled: p.screen.cancel != nil, Available: len(track.Shots) > 0, Error: p.screen.lastError}
+	result := ScreenFilmstrip{Enabled: p.screen.cancel != nil, Available: len(track.Shots) > 0, Error: p.screen.lastError, Mode: p.screen.mode}
 	p.mu.Unlock()
 	if !result.Available {
 		return result

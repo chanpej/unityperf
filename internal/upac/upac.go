@@ -25,7 +25,7 @@ const (
 	maxChunks               = 1 << 24
 	maxMetadataBytes        = 1 << 20
 	maxRawBytes             = 1 << 30
-	maxScreenBytes          = 96 << 20
+	maxScreenBytes          = 512 << 20
 	screenFlag       uint16 = 1
 )
 
