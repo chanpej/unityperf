@@ -172,6 +172,10 @@ export interface Status {
   managedCallstacksSupported?: boolean;
   /** 最近一次采集异常中断的原因；正常断开、自动重连或未出错时为空。 */
   lastError?: string;
+  /** 正在建立用户发起的连接，断开操作会取消它。 */
+  connecting?: boolean;
+  /** 有实时录制还没有完整导出，新建连接会清空它。 */
+  unsaved?: boolean;
   /** 游戏把 Profiler 连接掐掉后，正在等回到前台自动重连。 */
   reconnecting?: boolean;
   /** 会话里是否有可导出的原始 Profiler 数据流。 */

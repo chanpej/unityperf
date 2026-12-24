@@ -9,6 +9,10 @@ describe('isUserCancelled', () => {
     expect(isUserCancelled('Dialog.SaveFile failed, canceled by user')).toBe(true);
   });
 
+  it('主动取消连接不算错误', () => {
+    expect(isUserCancelled(new Error('已取消连接'))).toBe(true);
+  });
+
   it('其它错误不算取消', () => {
     expect(isUserCancelled(new Error('disk full'))).toBe(false);
     expect(isUserCancelled('operation cancelled by timeout')).toBe(false);

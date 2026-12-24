@@ -32,14 +32,19 @@ func (c *Client) SetLogHandler(fn func(string, string)) {
 
 // Connect 连接到 host:port 上的 Unity Player（默认端口 55000），校验 Unity 2022。
 func (c *Client) Connect(host string, port int, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
+	return c.ConnectContext(context.Background(), host, port, onFrame, onClosed)
+}
+
+// ConnectContext 与 Connect 相同，ctx 取消时立即放弃连接。
+func (c *Client) ConnectContext(ctx context.Context, host string, port int, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
 	if c.sess == nil {
 		c.sess = unityprofiler.NewSession()
 	}
-	return c.sess.Connect(host, port, onFrame, onClosed)
+	return c.sess.ConnectContext(ctx, host, port, onFrame, onClosed)
 }
 
-func (c *Client) ConnectDirect(host string, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
-	return c.sess.ConnectDirect(host, onFrame, onClosed)
+func (c *Client) ConnectDirect(ctx context.Context, host string, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
+	return c.sess.ConnectDirect(ctx, host, onFrame, onClosed)
 }
 
 // Handshake 返回当前 Player 信息。

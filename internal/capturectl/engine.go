@@ -56,7 +56,7 @@ func (e *Engine) Execute(req Request) (result Result) {
 	// Reading status or waiting must not block pause/disconnect, even while a
 	// slow snapshot or frame is being transferred.
 	switch c.Name {
-	case "status", "schema", "memory-progress", "gpu-status", "wait", "energy-status":
+	case "status", "schema", "memory-progress", "gpu-status", "wait", "energy-status", "disconnect":
 	default:
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -148,6 +148,8 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 		return Args{"port": port, "host": host}, p.StartAutoconnect(port)
 	case "disconnect":
 		p.Disconnect()
+	case "adb-disconnect":
+		return nil, p.DisconnectWirelessADB(serial)
 	case "pause", "resume":
 		if p.Status().SourceFile != "" {
 			return nil, errors.New("回放期间不能切换录制，请先执行 live")

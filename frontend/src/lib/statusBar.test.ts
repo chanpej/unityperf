@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionLabel, frameCountLabel, recordingLabel } from './statusBar';
+import { connectionLabel, disconnectLabel, frameCountLabel, recordingLabel } from './statusBar';
 import type { Status } from '../types';
 
 const base: Status = {
@@ -36,4 +36,15 @@ describe('statusBar labels', () => {
     expect(connectionLabel(st)).toBe('等待游戏恢复');
     expect(recordingLabel(st)).toBe('等待恢复');
   });
+});
+
+it('断开操作随连接状态变化，只监听时不显示', () => {
+  expect(disconnectLabel(base)).toBe('');
+  expect(disconnectLabel({ ...base, connecting: true })).toBe('取消连接');
+  expect(connectionLabel({ ...base, connecting: true })).toBe('正在连接');
+  for (const transport of ['tcp', 'adb', 'autoconnect']) {
+    expect(disconnectLabel({ ...base, connected: true, transport })).toBe('断开连接');
+  }
+  expect(disconnectLabel({ ...base, reconnecting: true, transport: 'tcp' })).toBe('停止重连');
+  expect(disconnectLabel({ ...base, reconnecting: true, transport: 'autoconnect' })).toBe('');
 });

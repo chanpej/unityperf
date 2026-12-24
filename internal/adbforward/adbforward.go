@@ -86,11 +86,40 @@ func ParseDevices(out string) []Device {
 
 // ListDevices 列出在线 USB/adb 设备。
 func ListDevices(run Runner) ([]Device, error) {
+	devices, _, err := ListTransports(run)
+	return devices, err
+}
+
+// Transport 是 adb server 记录的一条连接，含离线和未授权的连接。
+type Transport struct {
+	Serial string
+	State  string
+}
+
+// ListTransports 同时返回在线设备和全部连接。
+func ListTransports(run Runner) ([]Device, []Transport, error) {
 	out, err := runWithTimeout(run, adbTimeout, "devices", "-l")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return ParseDevices(out), nil
+	var all []Transport
+	for line := range strings.Lines(out) {
+		fields := strings.Fields(line)
+		// adb 启动 server 时会先输出以 * 开头的提示。
+		if len(fields) >= 2 && fields[0] != "*" && !strings.HasPrefix(line, "List of devices") {
+			all = append(all, Transport{fields[0], fields[1]})
+		}
+	}
+	return ParseDevices(out), all, nil
+}
+
+// Disconnect 断开一条无线 adb 连接。连接已经不存在时视为成功。
+func Disconnect(run Runner, serial string) error {
+	out, err := runWithTimeout(run, adbTimeout, "disconnect", serial)
+	if strings.Contains(out, "no such device") {
+		return nil
+	}
+	return err
 }
 
 // ParseListeningTCPPorts 从 /proc/net/tcp 或 tcp6 文本中解析处于 LISTEN 的本地端口。

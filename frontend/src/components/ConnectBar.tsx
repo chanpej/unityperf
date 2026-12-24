@@ -15,6 +15,8 @@ interface Props {
   packageId: string;
   onPackageIdChange: (value: string) => void;
   onDisconnect: () => void;
+  /** 断开请求已发出，等待完成。断开不受 busy 限制，其他操作卡住时也能执行。 */
+  disconnecting?: boolean;
   onUSB: () => void;
   onDirect?: (host: string) => void;
   onAutoconnect?: () => void;
@@ -32,7 +34,7 @@ export function ConnectBar({
   busy,
   packageId,
   phones, mode, onModeChange, onConnectPhoneIP, onPackageIdChange,
-  onDisconnect,
+  onDisconnect, disconnecting = false,
   onUSB,
   onDirect,
   onAutoconnect,
@@ -48,7 +50,8 @@ export function ConnectBar({
   const deviceIP = manualIP ?? phones?.ip ?? '';
   const unityLabel = status.device.unityVersion === '' ? 'Unity 未知' : `Unity ${status.device.unityVersion}`;
   const auto = status.transport === 'autoconnect';
-  const live = status.connected || !!status.reconnecting;
+  const connecting = !!status.connecting && !status.connected;
+  const live = status.connected || !!status.reconnecting || connecting;
   const canUSB = mode === 'app' && !live;
   const canConnect = packageId.trim() !== '' && !busy && canUSB;
   const addressLabel = autoconnectAddresses?.join(' / ') || '暂无 IPv4';
@@ -79,11 +82,11 @@ export function ConnectBar({
         <>
           <span className={`conn-dot ${status.connected ? 'on' : 'wait'}`} aria-hidden />
           <span className="conn-info">
-            {status.reconnecting && !status.connected
+            {connecting ? '正在连接…' : status.reconnecting && !status.connected
               ? (auto ? '等待小游戏连接 · WebSocket 37100' : '等待游戏恢复')
               : status.device.deviceName}
-            {status.transport === 'adb' ? ' · USB' : status.transport === 'tcp' ? ' · 局域网' : ''}
-            {(!auto || status.connected) && (
+            {connecting ? '' : status.transport === 'adb' ? ' · USB' : status.transport === 'tcp' ? ' · 局域网' : ''}
+            {!connecting && (!auto || status.connected) && (
               <>
                 {' · '}
                 <span
@@ -95,15 +98,15 @@ export function ConnectBar({
               </>
             )}
           </span>
-          {auto && address}
-          {auto ? (
-            <button type="button" className="btn minigame-listener-button" disabled={busy} onClick={onDisconnect}
-              title="关闭 WebSocket 37100 并断开小游戏连接">
-              关闭小游戏监听
+          {auto && !connecting && address}
+          {auto && !connecting ? (
+            <button type="button" className="btn minigame-listener-button" disabled={disconnecting} onClick={onDisconnect}
+              title={status.connected ? '断开小游戏并关闭 WebSocket 37100，已录数据保留' : '关闭 WebSocket 37100，不再接收小游戏连接'}>
+              {status.connected ? '断开小游戏并停止监听' : '关闭小游戏监听'}
             </button>
           ) : (
-            <button type="button" className="btn ghost" disabled={busy} onClick={onDisconnect} title="断开连接" aria-label="断开连接">
-              <Unplug size={16} aria-hidden /> 断开连接
+            <button type="button" className="btn" disabled={disconnecting} onClick={onDisconnect} title={connecting ? '放弃正在建立的连接' : '断开后已录数据保留'}>
+              <Unplug size={16} aria-hidden /> {disconnecting ? '正在断开…' : connecting ? '取消连接' : '断开连接'}
             </button>
           )}
         </>

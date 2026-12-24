@@ -31,7 +31,7 @@ func TestConnectDirectFindsPlayerAfterNonPlayerPort(t *testing.T) {
 	session := NewSession()
 	t.Cleanup(session.Close)
 	frames := make(chan profileframe.Frame, 1)
-	handshake, selected, err := session.connectDirectRange("127.0.0.1", port-1, port, func(frame profileframe.Frame) {
+	handshake, selected, err := session.connectDirectRange(t.Context(), "127.0.0.1", port-1, port, func(frame profileframe.Frame) {
 		select {
 		case frames <- frame:
 		default:

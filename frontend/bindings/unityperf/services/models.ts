@@ -154,6 +154,11 @@ export interface PhoneInventory {
     "ip": string;
     "endpoint": string;
     "error": string;
+
+    /**
+     * Wireless lists every wireless ADB link, including offline ones.
+     */
+    "wireless": WirelessLink[] | null;
 }
 
 export interface RenderDocAction {
@@ -325,6 +330,16 @@ export interface Status {
     "reconnecting": boolean;
 
     /**
+     * Connecting 表示正在建立用户发起的连接，此时 Disconnect 会取消它。
+     */
+    "connecting": boolean;
+
+    /**
+     * Unsaved 表示有实时录制还没有完整导出，新建连接会清空它。
+     */
+    "unsaved": boolean;
+
+    /**
      * HasRaw 表示会话里有可导出的原始 Profiler 数据流。
      */
     "hasRaw": boolean;
@@ -362,4 +377,14 @@ export interface UPACExportInfo {
 export interface UPACExportResult {
     "paths": string[] | null;
     "sessionId": string;
+}
+
+export interface WirelessLink {
+    "serial": string;
+    "online": boolean;
+
+    /**
+     * Phone is the Serial of the entry in Devices that uses this link.
+     */
+    "phone": string;
 }

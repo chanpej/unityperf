@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"unityperf/internal/adbforward"
+	"unityperf/internal/androidenergy"
 	"unityperf/internal/upac"
 )
 
@@ -16,6 +17,15 @@ type PhoneInventory struct {
 	IP       string      `json:"ip"`
 	Endpoint string      `json:"endpoint"`
 	Error    string      `json:"error"`
+	// Wireless lists every wireless ADB link, including offline ones.
+	Wireless []WirelessLink `json:"wireless"`
+}
+
+type WirelessLink struct {
+	Serial string `json:"serial"`
+	Online bool   `json:"online"`
+	// Phone is the Serial of the entry in Devices that uses this link.
+	Phone string `json:"phone"`
 }
 
 const phoneProbe = `getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.product.cpu.abi; getprop service.adb.tls.port; wm size; head -1 /proc/meminfo; ip -4 -o addr show dev wlan0; echo hardware-id=$(getprop ro.serialno)`
@@ -74,16 +84,17 @@ func (p *PerfService) ConnectedPhones() PhoneInventory {
 		}
 	}
 	p.mu.Unlock()
-	result := PhoneInventory{Devices: []PhoneInfo{}}
+	result := PhoneInventory{Devices: []PhoneInfo{}, Wireless: []WirelessLink{}}
 	if endpoint, err := wirelessEndpoint(host); err == nil {
 		result.IP = host
 		result.Endpoint = endpoint
 	}
-	devices, err := adbforward.ListDevices(run)
+	devices, transports, err := adbforward.ListTransports(run)
 	if err != nil {
 		result.Error = err.Error()
 		return result
 	}
+	owner := make(map[string]int) // Transport to index in Devices.
 	// Android may expose a USB and a wireless transport for one handset.
 	// Match the hardware id, never a model name or a reused network address.
 	byID := make(map[string]int)
@@ -108,11 +119,23 @@ func (p *PerfService) ConnectedPhones() PhoneInventory {
 					prev.Endpoint, prev.IP = phone.Endpoint, phone.IP
 				}
 				result.Devices[idx] = prev
+				owner[d.Serial] = idx
 				continue
 			}
 			byID[id] = len(result.Devices)
 		}
+		owner[d.Serial] = len(result.Devices)
 		result.Devices = append(result.Devices, phone)
+	}
+	for _, t := range transports {
+		if !androidenergy.Wireless(t.Serial) {
+			continue
+		}
+		link := WirelessLink{Serial: t.Serial, Online: t.State == "device"}
+		if idx, ok := owner[t.Serial]; ok {
+			link.Phone = result.Devices[idx].Serial
+		}
+		result.Wireless = append(result.Wireless, link)
 	}
 	for _, phone := range result.Devices {
 		if (serial != "" && phone.Serial == serial) || (host != "" && phone.IP == host) {

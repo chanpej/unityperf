@@ -128,7 +128,7 @@ describe('ConnectBar', () => {
       mode: 'mini', status: { ...connected, connected: isConnected, reconnecting: !isConnected, transport: 'autoconnect' },
       onDisconnect,
     });
-    const button = screen.getByRole('button', { name: '关闭小游戏监听' });
+    const button = screen.getByRole('button', { name: isConnected ? '断开小游戏并停止监听' : '关闭小游戏监听' });
     expect(button).toHaveClass('minigame-listener-button');
     await userEvent.click(button);
     expect(onDisconnect).toHaveBeenCalledOnce();
@@ -237,4 +237,19 @@ it('reports Connect App apply, failure and clearing in the panel', async () => {
   expect(screen.queryByRole('status')).toBeNull();
   await userEvent.click(submit);
   expect(screen.getByRole('status')).toHaveTextContent('已清除指定 IP');
+});
+
+it('正在连接时可以取消，其他操作占用时也能断开', async () => {
+  const onDisconnect = vi.fn();
+  const view = renderBar({ busy: true, status: { ...disconnected, connecting: true }, onDisconnect, onDirect: noop });
+  expect(screen.getByText('正在连接…')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'IP 直连' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '取消连接' }));
+  view.unmount();
+  const live = renderBar({ busy: true, status: connected, onDisconnect });
+  await userEvent.click(screen.getByRole('button', { name: BTN_DISCONNECT }));
+  expect(onDisconnect).toHaveBeenCalledTimes(2);
+  live.unmount();
+  renderBar({ status: connected, onDisconnect, disconnecting: true });
+  expect(screen.getByRole('button', { name: '正在断开…' })).toBeDisabled();
 });

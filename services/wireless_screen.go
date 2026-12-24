@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"unityperf/internal/adbforward"
+	"unityperf/internal/androidenergy"
 )
 
 func wirelessEndpoint(value string) (string, error) {
@@ -38,6 +39,41 @@ func connectScreenDevice(ctx context.Context, run adbforward.Runner, endpoint st
 	if err != nil || strings.TrimSpace(state) != "device" {
 		return fmt.Errorf("无线 ADB %s 未就绪（%s）。请确认手机已授权，地址使用连接端口。", endpoint, message)
 	}
+	return nil
+}
+
+// DisconnectWirelessADB drops one wireless ADB link after stopping whatever
+// uses it. USB connections are never touched.
+func (p *PerfService) DisconnectWirelessADB(serial string) error {
+	serial = strings.TrimSpace(serial)
+	if !androidenergy.Wireless(serial) {
+		return errors.New("只能断开无线 ADB 连接")
+	}
+	if state := p.RenderDocStatus(); state.Active && state.Serial == serial {
+		return errors.New("RenderDoc 正在使用这台手机，请先断开抓帧")
+	}
+	p.mu.Lock()
+	run := p.adbRun
+	player := p.usbSerial == serial
+	if !player {
+		if p.screen.cancel != nil && p.screen.serial == serial {
+			p.stopScreenLocked()
+		}
+		if p.energy.enabled && p.energy.target == "android:"+serial {
+			p.stopEnergyLocked()
+			p.energy.enabled = false
+			p.energy.status = "无线 ADB 已断开"
+		}
+	}
+	p.mu.Unlock()
+	if player {
+		p.Disconnect()
+	}
+	if err := adbforward.Disconnect(run, serial); err != nil {
+		return fmt.Errorf("断开无线 ADB 失败：%w", err)
+	}
+	p.logf("已断开无线 ADB %s", serial)
+	p.notifyUI()
 	return nil
 }
 

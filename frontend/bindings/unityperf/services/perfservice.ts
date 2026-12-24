@@ -163,9 +163,18 @@ export function CopyRenderDocFiles(paths: string[] | null): $CancellablePromise<
 
 /**
  * Disconnect 断开 Profiler 连接（并拆除 adb forward）。已采集数据保留。
+ * 正在建立的连接会先被取消，不必等它超时。
  */
 export function Disconnect(): $CancellablePromise<void> {
     return $Call.ByID(4178847182);
+}
+
+/**
+ * DisconnectWirelessADB drops one wireless ADB link after stopping whatever
+ * uses it. USB connections are never touched.
+ */
+export function DisconnectWirelessADB(serial: string): $CancellablePromise<void> {
+    return $Call.ByID(206734171, serial);
 }
 
 /**

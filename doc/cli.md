@@ -108,7 +108,7 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式提供 70 个�
 
 | 领域 | 命令 |
 |---|---|
-| 发现与会话 | schema、status、devices、players、addresses、connect、connect-ip、listen、disconnect、wait、pause、resume、clear、live、deep-profile、call-stacks、view |
+| 发现与会话 | schema、status、devices、players、addresses、connect、connect-ip、listen、disconnect、adb-disconnect、wait、pause、resume、clear、live、deep-profile、call-stacks、view |
 | 文件 | example、open、export-options、export |
 | 帧与统计 | stats、frames、latest、slowest、frame、hierarchy、timeline、heavy、hotspots |
 | 画面与内存 | screen-start、screen-stop、screens、memory-list、memory-detail、memory-progress、memory-open、snapshot、pss |

@@ -90,6 +90,10 @@ type Status struct {
 	// Reconnecting 表示用户仍要保持采集，但对端已断开（典型是 Android native Activity
 	// 盖住 Unity 时 PlayerConnection 直接 EOF），正在等游戏回到前台后自动重连。
 	Reconnecting bool `json:"reconnecting"`
+	// Connecting 表示正在建立用户发起的连接，此时 Disconnect 会取消它。
+	Connecting bool `json:"connecting"`
+	// Unsaved 表示有实时录制还没有完整导出，新建连接会清空它。
+	Unsaved bool `json:"unsaved"`
 	// HasRaw 表示会话里有可导出的原始 Profiler 数据流。
 	HasRaw      bool   `json:"hasRaw"`
 	LogCount    int    `json:"logCount"`
@@ -122,6 +126,7 @@ type PerfService struct {
 	capturePhone      *upac.PhoneInfo
 	captureGeneration uint64
 	exportSessionID   string
+	savedData         recordedData
 	memoryEntries     []upac.MemoryEntry
 	archiveNotes      []string
 	historyInstance   string
@@ -143,6 +148,8 @@ type PerfService struct {
 	livePort        int
 	liveKind        string
 	reconnectCancel context.CancelFunc
+	reconnectDone   chan struct{}
+	connectCancel   context.CancelFunc // 正在进行的 Connect 或 ConnectUSB。
 	incoming        *unityprofiler.AutoconnectListener
 	incomingPort    int
 	playerLogs      playerLogBuffer
@@ -244,6 +251,36 @@ func (p *PerfService) connected() bool {
 	return p.connectedLocked()
 }
 
+// beginConnect 登记一次用户发起的连接，Disconnect 可以取消它。须持有 connectionMu。
+func (p *PerfService) beginConnect() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	p.mu.Lock()
+	p.connectCancel = cancel
+	p.mu.Unlock()
+	p.notifyUI()
+	return ctx, func() {
+		cancel()
+		p.mu.Lock()
+		p.connectCancel = nil
+		p.mu.Unlock()
+		p.notifyUI()
+	}
+}
+
+// cancelable 让 adb 命令随连接一起取消。
+func cancelable(ctx context.Context, run adbforward.Runner) adbforward.Runner {
+	return func(commandCtx context.Context, args ...string) (string, error) {
+		commandCtx, cancel := context.WithCancel(commandCtx)
+		defer cancel()
+		defer context.AfterFunc(ctx, cancel)()
+		out, err := run(commandCtx, args...)
+		if ctx.Err() != nil {
+			return out, unityprofiler.ErrConnectCanceled
+		}
+		return out, err
+	}
+}
+
 // Connect 通过 PlayerConnection 直连指定 IP；端口为 0 时自动查找 Player。
 func (p *PerfService) Connect(host string, port int) (protocol.Handshake, error) {
 	if serial, viaADB := adbforward.ParseHost(host); viaADB {
@@ -278,8 +315,10 @@ func (p *PerfService) Connect(host string, port int) (protocol.Handshake, error)
 	if incoming != nil {
 		incoming.Close()
 	}
-	hs, err := p.connectTCP(host, port, "tcp", true)
-	if err != nil && incoming != nil {
+	ctx, done := p.beginConnect()
+	defer done()
+	hs, err := p.connectTCP(ctx, host, port, "tcp", true)
+	if err != nil && incoming != nil && ctx.Err() == nil {
 		p.startDefaultAutoconnect(listenPort)
 	}
 	return hs, err
@@ -319,17 +358,20 @@ func (p *PerfService) ConnectUSB(serial, packageID string) (protocol.Handshake, 
 	if incoming != nil {
 		incoming.Close()
 	}
-	hs, err := p.dialUSB(serial, packageID, true)
-	if err != nil && incoming != nil {
+	ctx, done := p.beginConnect()
+	defer done()
+	hs, err := p.dialUSB(ctx, serial, packageID, true)
+	if err != nil && incoming != nil && ctx.Err() == nil {
 		p.startDefaultAutoconnect(port)
 	}
 	return hs, err
 }
 
-func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Handshake, error) {
+func (p *PerfService) dialUSB(ctx context.Context, serial, packageID string, fresh bool) (protocol.Handshake, error) {
 	p.mu.Lock()
-	run := p.adbRun
+	adb := p.adbRun
 	p.mu.Unlock()
+	run := cancelable(ctx, adb)
 
 	if err := adbforward.ValidatePackageID(packageID); err != nil {
 		return protocol.Handshake{}, err
@@ -340,6 +382,9 @@ func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Ha
 		return protocol.Handshake{}, err
 	}
 	specs := adbforward.ProbeForwardSpecs(run, dev.Serial, packageID)
+	if ctx.Err() != nil {
+		return protocol.Handshake{}, unityprofiler.ErrConnectCanceled
+	}
 	if len(specs) == 0 {
 		return protocol.Handshake{}, errors.New("adb forward 失败：未找到 localabstract:Unity-{包名}，请确认 Development Build 正在前台运行")
 	}
@@ -350,14 +395,17 @@ func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Ha
 			continue
 		}
 		adbforward.RemoveStale(run, dev.Serial, spec.Remote)
-		tun, err := adbforward.ForwardRemote(run, dev.Serial, spec.Remote)
+		tun, err := adbforward.ForwardRemote(adb, dev.Serial, spec.Remote)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		hs, err := p.connectTCP("127.0.0.1", tun.LocalPort, "adb", fresh)
+		hs, err := p.connectTCP(ctx, "127.0.0.1", tun.LocalPort, "adb", fresh)
 		if err != nil {
-			_ = adbforward.Remove(run, tun)
+			_ = adbforward.Remove(adb, tun)
+			if ctx.Err() != nil {
+				return protocol.Handshake{}, unityprofiler.ErrConnectCanceled
+			}
 			wrapped := fmt.Errorf("adb forward 本机:%d -> %s 已建立。%w", tun.LocalPort, spec.Remote, err)
 			if unityprofiler.IsPlayerReject(err) {
 				return protocol.Handshake{}, wrapped
@@ -381,17 +429,24 @@ func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Ha
 		})
 		hs, _ = p.client.Handshake()
 		p.mu.Lock()
+		if ctx.Err() != nil {
+			// Disconnect 取消 ctx 时持有 p.mu，之后不会再登记这条转发。
+			p.mu.Unlock()
+			p.client.Close()
+			_ = adbforward.Remove(adb, tun)
+			return protocol.Handshake{}, unityprofiler.ErrConnectCanceled
+		}
 		old := p.tunnel
 		p.tunnel = &tun
 		p.usbSerial = dev.Serial
 		p.usbPackage = packageID
 		p.liveHS = hs
 		p.loadedHS = hs
-		p.startAndroidLogsLocked(run, dev.Serial, packageID, "", fresh)
+		p.startAndroidLogsLocked(adb, dev.Serial, packageID, "", fresh)
 		p.mu.Unlock()
-		p.ConnectedPhones()
+		go p.ConnectedPhones()
 		if old != nil && (old.LocalPort != tun.LocalPort || old.Remote != tun.Remote) {
-			_ = adbforward.Remove(run, *old)
+			_ = adbforward.Remove(adb, *old)
 		}
 		return hs, nil
 	}
@@ -401,11 +456,15 @@ func (p *PerfService) dialUSB(serial, packageID string, fresh bool) (protocol.Ha
 	return protocol.Handshake{}, lastErr
 }
 
-func (p *PerfService) connectTCP(host string, port int, transport string, fresh bool) (protocol.Handshake, error) {
+func (p *PerfService) connectTCP(ctx context.Context, host string, port int, transport string, fresh bool) (protocol.Handshake, error) {
 	p.mu.Lock()
 	if p.connectedLocked() {
 		p.mu.Unlock()
 		return protocol.Handshake{}, errors.New("已有连接，请先断开")
+	}
+	if ctx.Err() != nil {
+		p.mu.Unlock()
+		return protocol.Handshake{}, unityprofiler.ErrConnectCanceled
 	}
 	if fresh {
 		p.resetEnergyLocked()
@@ -434,9 +493,9 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 	var hs protocol.Handshake
 	var err error
 	if transport == "tcp" && port == 0 {
-		hs, port, err = p.client.ConnectDirect(host, p.onFrame, p.onClosed)
+		hs, port, err = p.client.ConnectDirect(ctx, host, p.onFrame, p.onClosed)
 	} else {
-		hs, err = p.client.Connect(host, port, p.onFrame, p.onClosed)
+		hs, err = p.client.ConnectContext(ctx, host, port, p.onFrame, p.onClosed)
 	}
 	if err != nil {
 		if fresh {
@@ -451,12 +510,14 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 		host, port, transport, hs.DeviceName, hs.OS, hs.UnityVersion, hs.ProfilerStreamVersion)
 	p.mu.Lock()
 	deep, stacks := p.deep, p.callStacks
-	if fresh {
-		p.wantLive = true
-	} else if !p.wantLive {
+	if ctx.Err() != nil || (!fresh && !p.wantLive) {
+		p.transport = ""
 		p.mu.Unlock()
 		p.client.Close()
-		return protocol.Handshake{}, errors.New("已取消重连")
+		return protocol.Handshake{}, unityprofiler.ErrConnectCanceled
+	}
+	if fresh {
+		p.wantLive = true
 	}
 	p.reconnecting = false
 	p.liveHost = host
@@ -479,7 +540,7 @@ func (p *PerfService) connectTCP(host string, port int, transport string, fresh 
 	}
 	if transport == "tcp" {
 		if _, err := wirelessEndpoint(host); err == nil {
-			p.ConnectedPhones()
+			go p.ConnectedPhones()
 		}
 	}
 	p.notifyUI()
@@ -495,7 +556,13 @@ func (p *PerfService) DiscoverPlayers() ([]unityprofiler.PlayerInfo, error) {
 }
 
 // Disconnect 断开 Profiler 连接（并拆除 adb forward）。已采集数据保留。
+// 正在建立的连接会先被取消，不必等它超时。
 func (p *PerfService) Disconnect() {
+	p.mu.Lock()
+	if p.connectCancel != nil {
+		p.connectCancel()
+	}
+	p.mu.Unlock()
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
 	p.mu.Lock()
@@ -513,6 +580,8 @@ func (p *PerfService) Disconnect() {
 	p.wantLive = false
 	p.reconnecting = false
 	p.stopReconnectLocked()
+	reconnectDone := p.reconnectDone
+	p.reconnectDone = nil
 	p.usbSerial = ""
 	p.usbPackage = ""
 	p.liveHost = ""
@@ -524,6 +593,10 @@ func (p *PerfService) Disconnect() {
 		incoming.Close()
 	}
 	p.client.Close()
+	if reconnectDone != nil {
+		// 等旧的重连退出，它不能再改动随后新建的连接。
+		<-reconnectDone
+	}
 	p.mu.Lock()
 	p.transport = ""
 	tun := p.tunnel
@@ -550,6 +623,9 @@ func (p *PerfService) Status() Status {
 	callStacks := p.callStacks
 	lastErr := p.lastErr
 	reconnecting := p.reconnecting
+	connecting := p.connectCancel != nil
+	recorded := p.recordedDataLocked()
+	unsaved := sourceFile == "" && !recorded.empty() && recorded != p.savedData
 	p.mu.Unlock()
 	hs, _ := p.client.Handshake()
 	if hs == (protocol.Handshake{}) {
@@ -578,6 +654,8 @@ func (p *PerfService) Status() Status {
 		ManagedCallstacksSupported: hs.ManagedCallstacksSupported,
 		LastError:                  lastErr,
 		Reconnecting:               reconnecting,
+		Connecting:                 connecting,
+		Unsaved:                    unsaved,
 		HasRaw:                     p.session.Len() > 0 && p.session.RawLen() > 0,
 	}
 }
@@ -840,8 +918,10 @@ type ExportSelection struct {
 func (p *PerfService) ExportUnityData(path, editor string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	recorded := p.recordedData()
 	count, err := capture.ExportWithEditor(ctx, strings.TrimSpace(editor), strings.TrimSpace(path), p.session.Raw())
 	if err == nil {
+		p.markSaved(recorded, ExportSelection{Frames: true})
 		p.logf("Unity Editor 已导出 %d 帧 -> %s", count, path)
 	}
 	return count, err
@@ -1128,10 +1208,15 @@ func (p *PerfService) onClosed(err error) {
 	p.lastErr = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	p.reconnectCancel = cancel
+	done := make(chan struct{})
+	p.reconnectDone = done
 	p.mu.Unlock()
 	p.logf("采集连接被游戏断开（%v），等待回到前台后自动重连", err)
 	p.notifyUI()
-	go p.reconnectLoop(ctx)
+	go func() {
+		defer close(done)
+		p.reconnectLoop(ctx)
+	}()
 }
 
 func (p *PerfService) stopReconnectLocked() {
@@ -1169,12 +1254,15 @@ func (p *PerfService) reconnectLoop(ctx context.Context) {
 		p.client.Close()
 		var err error
 		if kind == "adb" {
-			_, err = p.dialUSB(serial, pkg, false)
+			_, err = p.dialUSB(ctx, serial, pkg, false)
 		} else {
-			_, err = p.connectTCP(host, port, kind, false)
+			_, err = p.connectTCP(ctx, host, port, kind, false)
 		}
 		if err == nil {
 			p.logf("已恢复采集连接")
+			return
+		}
+		if ctx.Err() != nil {
 			return
 		}
 		if unityprofiler.IsPlayerReject(err) {

@@ -33,6 +33,7 @@ export const api = {
   connectDirect: (host: string): Promise<Handshake> => PerfService.Connect(host, 0),
   connectUSB: (serial = '', packageId = ''): Promise<Handshake> => PerfService.ConnectUSB(serial, packageId),
   disconnect: (): Promise<void> => PerfService.Disconnect(),
+  disconnectWirelessADB: (serial: string): Promise<void> => PerfService.DisconnectWirelessADB(serial),
   status: (): Promise<Status> => PerfService.Status(),
   adbLogTail: (serial: string, buffer: string, limit: number) => PerfService.ReadADBLogs(serial, buffer, limit),
   clearPlayerLogs: (through: number) => PerfService.ClearPlayerLogs(through),

@@ -1,4 +1,4 @@
-import { FolderOpen, Pause, Play, Radio, Share, Smartphone, ChevronDown, BatteryCharging, Scan } from 'lucide-react';
+import { FolderOpen, Pause, Play, Radio, Share, Smartphone, ChevronDown, Unplug, BatteryCharging, Scan } from 'lucide-react';
 import { EnergyPanel } from './components/EnergyPanel';
 import { MemoryCaptureButton, snapshotCaptured } from './components/MemoryCaptureButton';
 import { MemoryWindow } from './components/MemoryWindow';
@@ -18,11 +18,13 @@ import { TitleBar } from './components/TitleBar';
 import { MenuBar } from './components/MenuBar';
 import { AppDialog } from './components/AppDialog';
 import { ErrorPopup } from './components/ErrorPopup';
+import { UnsavedDialog } from './components/UnsavedDialog';
 import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
 import { ConnectBar } from './components/ConnectBar';
 import { FrameTable } from './components/FrameTable';
 import { ProfilerView, type FrameFocus } from './components/ProfilerView';
 import { StatusBar } from './components/StatusBar';
+import { disconnectLabel } from './lib/statusBar';
 import { LogFiles } from './components/LogFiles';
 import { ADBLogView } from './components/ADBLogView';
 import { IOSLogView } from './components/IOSLogView';
@@ -63,6 +65,8 @@ function App() {
   const [frameTab, setFrameTab] = useState<'unity'|'renderdoc'>('unity');
   const [hasEnergy, setHasEnergy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [phonesRevision, setPhonesRevision] = useState(0);
   const [phones, setPhones] = useState<Awaited<ReturnType<typeof api.connectedPhones>>>();
   useEffect(() => {
     let stopped = false;
@@ -74,7 +78,7 @@ function App() {
     };
     void load();
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [status.connected, status.transport]);
+  }, [status.connected, status.transport, phonesRevision]);
   const [packageId, setPackageId] = useState(loadPackageId);
   const [autoconnectAddresses, setAutoconnectAddresses] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -166,11 +170,42 @@ function App() {
         const activeMode = current.transport === 'autoconnect' ? 'mini' : 'app';
         setMode(activeMode);
         writeSetting('mode', activeMode);
-      } else if (loadMode() === 'mini') {
+      } else if (loadMode() === 'mini' && !current.unsaved) {
         await api.startAutoconnect(37100);
       }
     });
   }, [guard]);
+
+  // 不经过 guard：连接或其他操作还没返回时也必须能断开。
+  const disconnect = async () => {
+    setDisconnecting(true);
+    try {
+      await api.disconnect();
+      await refresh();
+    } catch (e) {
+      setError(formatErrorMessage(e));
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+  const [closingADB, setClosingADB] = useState('');
+  const disconnectWirelessADB = async (serial: string) => {
+    setClosingADB(serial);
+    try {
+      await api.disconnectWirelessADB(serial);
+      await refresh();
+      setPhones(await api.connectedPhones());
+    } catch (e) {
+      setError(formatErrorMessage(e));
+    } finally {
+      setClosingADB('');
+      setPhonesRevision((v) => v + 1);
+    }
+  };
+  const wirelessButton = (serial: string) => <button key={serial} type="button" className="btn" disabled={closingADB !== ''}
+    title={`执行 adb disconnect ${serial}，正在使用它的采集会停止，USB 连接不受影响`} onClick={() => void disconnectWirelessADB(serial)}>
+    <Unplug size={15} aria-hidden/>{closingADB === serial ? '正在断开…' : '断开无线 ADB'}
+  </button>;
 
   const changeMode = (next: ConnectionMode) => {
     if (next === mode || busy) return;
@@ -287,6 +322,14 @@ function App() {
     setLoadRevision(v => v+1);
     navigate('概览');
   });
+  // 新建连接会清空当前录制，有未保存的数据时先让用户决定。
+  const [pendingConnect, setPendingConnect] = useState<{ run: () => void } | null>(null);
+  const beforeConnect = async (run: () => void) => {
+    let unsaved: boolean | undefined;
+    try { unsaved = (await api.status()).unsaved; } catch { unsaved = status.unsaved; }
+    if (unsaved) setPendingConnect({ run });
+    else run();
+  };
   const [analysisPage, setAnalysisPage] = useState<'概览'|'多轨'>('概览');
   useEffect(() => {
     const pages = {overview:'概览', tracks:'多轨', memory:'内存', power:'功耗', devices:'设备',
@@ -328,7 +371,9 @@ function App() {
     setSection(next);
   };
   const active = section === '概览' || section === '多轨';
-  const deviceName = status.connected ? (status.device.deviceModel || '已连接') : '设备连接';
+  const deviceName = status.connected ? (status.device.deviceModel || '已连接')
+    : status.connecting ? '正在连接…' : status.reconnecting && status.transport !== 'autoconnect' ? '等待游戏恢复' : '设备连接';
+  const disconnectAction = disconnectLabel(status);
   const fileTitle = status.sourceFile?.split(/[\\/]/).pop();
   const handleEnergyRead = useCallback(async (start: number, count: number, pos: number) => {
     const view = await api.energy.read(start,count,pos);
@@ -369,6 +414,10 @@ function App() {
           <button className="quick-device" aria-pressed={section==='设备'} onClick={()=>setSection('设备')} title={deviceName}>
             <Smartphone size={17}/><span>{deviceName}</span><ChevronDown size={13}/>
           </button>
+          {disconnectAction && <button type="button" className="btn head-disconnect" disabled={disconnecting} onClick={() => void disconnect()}
+            aria-label={disconnectAction} title={status.connecting ? '放弃正在建立的连接' : `${disconnectAction}，已录数据保留`}>
+            <Unplug size={15} aria-hidden/><span>{disconnecting ? '正在断开…' : disconnectAction}</span>
+          </button>}
           <button className="tool-icon record-action" title={!status.connected?'先连接设备':fileTitle?'开始新的实时录制':recording?'暂停录制':'恢复录制'}
             disabled={busy || !status.connected} onClick={onPause} aria-label={fileTitle?'开始新的实时录制':recording?'暂停录制':'恢复录制'}>
             {status.connected ? recording ? <Pause size={17} fill="currentColor"/> : <Play size={17}/> : <i/>}
@@ -385,10 +434,13 @@ function App() {
             busy={busy}
             packageId={packageId}
             onPackageIdChange={onPackageIdChange}
-            onDisconnect={() => guard(() => api.disconnect())}
-            onUSB={() => connect(() => api.connectUSB('', packageId.trim()))}
-            onDirect={(host) => connect(() => api.connectDirect(host))}
-            onAutoconnect={() => guard(() => api.startAutoconnect(37100))}
+            onDisconnect={() => void disconnect()} disconnecting={disconnecting}
+            onUSB={() => void beforeConnect(() => void connect(() => api.connectUSB('', packageId.trim())))}
+            onDirect={(host) => void beforeConnect(() => void connect(() => api.connectDirect(host)))}
+            onAutoconnect={() => void beforeConnect(() => void guard(async () => {
+              await api.startAutoconnect(37100);
+              setLoadRevision(v => v+1);
+            }))}
             autoconnectAddresses={autoconnectAddresses}
             onClear={onClear}
           />
@@ -398,9 +450,14 @@ function App() {
               <Smartphone size={29} strokeWidth={1.55}/><div><strong>{phone.brand} {phone.model || phone.serial}</strong><small>Android {phone.android} · {phone.abi}</small></div>
               <div><span>屏幕</span><strong>{phone.screen || '未知'}</strong></div>
               <div><span>无线地址</span><strong>{phone.endpoint || '未知'}</strong></div>
-              <div><span>设备标识</span><strong>{phone.serial}</strong></div>
+              <div><span>设备标识</span><strong title={phone.serial}>{phone.serial}</strong></div>
+              <div className="device-actions">{phones.wireless?.filter(link => link.phone === phone.serial).map(link => wirelessButton(link.serial))}</div>
             </div>)}
-            {!phones?.devices.length && <p>{phones?.error || '暂无在线设备。请连接已授权 USB 调试的手机，或通过局域网直连。'}</p>}
+            {phones?.wireless?.filter(link => !link.phone).map(link=><div key={link.serial} className="device-line is-offline">
+              <Smartphone size={29} strokeWidth={1.55}/><div><strong>{link.serial}</strong><small>无线 ADB · {link.online ? '未读到设备信息' : '离线或未授权'}</small></div>
+              <div className="device-actions">{wirelessButton(link.serial)}</div>
+            </div>)}
+            {!phones?.devices.length && !phones?.wireless?.length && <p>{phones?.error || '暂无在线设备。请连接已授权 USB 调试的手机，或通过局域网直连。'}</p>}
           </div>
         </section>}
         {section==='内存' && <section className="workspace-page memory-page">
@@ -487,6 +544,9 @@ function App() {
           }}>开始新录制</button>
         </div>
       </AppDialog>
+      <UnsavedDialog open={pendingConnect !== null} onClose={() => setPendingConnect(null)}
+        onSave={() => { setPendingConnect(null); saveRecording(false); }}
+        onDiscard={() => { setPendingConnect(null); pendingConnect?.run(); }} />
       <ErrorPopup message={error} open={error !== ''} onClose={() => setError('')} />
       <ProgressPopup key={saveProgress?.path} onReveal={api.revealExport} progress={importProgress} save={saveProgress} onClose={() => setSaveProgress(null)} />
 

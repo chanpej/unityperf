@@ -22,6 +22,7 @@ type screenState struct {
 	revision  uint64
 	lastError string
 	mode      string
+	serial    string
 }
 
 type ScreenThumbnail struct {
@@ -71,7 +72,7 @@ func (p *PerfService) setScreenCapture(enabled bool, endpoint string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.screen.cancel = cancel
 	p.screen.lastError = ""
-	p.screen.mode = ""
+	p.screen.mode, p.screen.serial = "", ""
 	p.screen.runID++
 	go p.captureScreen(ctx, p.screen.runID, p.adbRun, p.usbSerial, endpoint, p.liveHost)
 	return nil
@@ -92,6 +93,11 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 		}
 		serial = selected
 	}
+	p.mu.Lock()
+	if p.screen.runID == runID {
+		p.screen.serial = serial
+	}
+	p.mu.Unlock()
 	ticker := time.NewTicker(1500 * time.Millisecond)
 	defer ticker.Stop()
 	recorder := screenshots.NewRecorder(serial)

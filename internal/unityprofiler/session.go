@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"unityperf/internal/profileframe"
@@ -126,6 +127,9 @@ type Session struct {
 	onLog        func(string, string)
 }
 
+// ErrConnectCanceled 表示连接完成前用户主动取消。
+var ErrConnectCanceled = errors.New("已取消连接")
+
 // NewSession 创建未连接的会话。
 func NewSession() *Session { return &Session{} }
 
@@ -148,19 +152,27 @@ func (s *Session) SetRawHandler(fn func([]byte)) {
 // 与 Editor 一致：连上后立即下发 Profiler 开启报文，不等 Player 宣告；随后读取
 // Player 的引擎信息与宣告，作为握手结果返回。
 func (s *Session) Connect(host string, port int, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
-	return s.connectTCP(host, port, DialTimeout, onFrame, onClosed)
+	return s.ConnectContext(context.Background(), host, port, onFrame, onClosed)
 }
 
-func (s *Session) ConnectDirect(host string, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
-	return s.connectDirectRange(host, PlayerPortMin, PlayerPortMax, onFrame, onClosed)
+// ConnectContext 与 Connect 相同，ctx 取消时立即放弃拨号和握手。
+func (s *Session) ConnectContext(ctx context.Context, host string, port int, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
+	return s.connectTCP(ctx, host, port, DialTimeout, onFrame, onClosed)
 }
 
-func (s *Session) connectDirectRange(host string, first, last int, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
+func (s *Session) ConnectDirect(ctx context.Context, host string, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
+	return s.connectDirectRange(ctx, host, PlayerPortMin, PlayerPortMax, onFrame, onClosed)
+}
+
+func (s *Session) connectDirectRange(ctx context.Context, host string, first, last int, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
 	var handshakeErr error
 	for port := first; port <= last; port++ {
-		handshake, err := s.connectTCP(host, port, 200*time.Millisecond, onFrame, onClosed)
+		handshake, err := s.connectTCP(ctx, host, port, 200*time.Millisecond, onFrame, onClosed)
 		if err == nil {
 			return handshake, port, nil
+		}
+		if ctx.Err() != nil {
+			return protocol.Handshake{}, 0, err
 		}
 		var dialErr *net.OpError
 		if !errors.As(err, &dialErr) || dialErr.Op != "dial" {
@@ -173,7 +185,7 @@ func (s *Session) connectDirectRange(host string, first, last int, onFrame Frame
 	return protocol.Handshake{}, 0, fmt.Errorf("在 %s 的 TCP 端口 %d–%d 未找到 Unity Player，请确认设备与电脑网络互通且游戏是 Development Build", host, first, last)
 }
 
-func (s *Session) connectTCP(host string, port int, timeout time.Duration, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
+func (s *Session) connectTCP(ctx context.Context, host string, port int, timeout time.Duration, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
 	s.mu.Lock()
 	if s.conn != nil {
 		s.mu.Unlock()
@@ -185,14 +197,36 @@ func (s *Session) connectTCP(host string, port int, timeout time.Duration, onFra
 		port = DefaultPort
 	}
 	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
+	if ctx.Err() != nil {
+		if err == nil {
+			conn.Close()
+		}
+		return protocol.Handshake{}, ErrConnectCanceled
+	}
 	if err != nil {
 		return protocol.Handshake{}, fmt.Errorf("unityprofiler: dial %s: %w", addr, err)
 	}
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 	}
-	return s.connectTransport(conn, false, onFrame, onClosed)
+	var canceled atomic.Bool
+	stop := context.AfterFunc(ctx, func() { canceled.Store(true); conn.Close() })
+	handshake, err := s.connectTransport(conn, false, onFrame, func(err error) {
+		if canceled.Load() {
+			err = nil // 取消与握手成功同时发生，不是连接故障。
+		}
+		if onClosed != nil {
+			onClosed(err)
+		}
+	})
+	if !stop() {
+		if err == nil {
+			s.Close()
+		}
+		return protocol.Handshake{}, ErrConnectCanceled
+	}
+	return handshake, err
 }
 
 func (s *Session) ConnectIncoming(conn net.Conn, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {

@@ -37,6 +37,50 @@ type UPACExportInfo struct {
 	Revision      string          `json:"revision"`
 }
 
+// recordedData identifies what a live recording contains. Unity logs are left
+// out: they arrive without a recording and are not worth a warning.
+type recordedData struct {
+	generation, frames              uint64
+	snapshots, pss, screens, energy int
+}
+
+func (d recordedData) empty() bool {
+	return d.frames == 0 && d.snapshots == 0 && d.pss == 0 && d.screens == 0 && d.energy == 0
+}
+
+func (p *PerfService) recordedDataLocked() recordedData {
+	data := recordedData{generation: p.captureGeneration, frames: p.session.Total(),
+		screens: len(p.screen.track.Shots), energy: len(p.energy.track.Samples)}
+	for _, entry := range p.memoryEntries {
+		if entry.Source == "pss" {
+			data.pss++
+		} else {
+			data.snapshots++
+		}
+	}
+	return data
+}
+
+func (p *PerfService) recordedData() recordedData {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.recordedDataLocked()
+}
+
+// markSaved remembers a finished export that left nothing out. Take data
+// before the export starts, so anything recorded meanwhile stays unsaved.
+func (p *PerfService) markSaved(data recordedData, selection ExportSelection) {
+	missing := (data.frames > 0 && !selection.Frames) || (data.screens > 0 && !selection.Screens) ||
+		(data.energy > 0 && !selection.Energy) || (data.snapshots > 0 && !selection.Snapshots) || (data.pss > 0 && !selection.PSS)
+	if missing {
+		return
+	}
+	p.mu.Lock()
+	p.savedData = data
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
 func (p *PerfService) exportKeyLocked() string {
 	return fmt.Sprintf("%s-%d", p.historyInstance, p.captureGeneration)
 }
@@ -211,11 +255,16 @@ func (p *PerfService) ExportCaptureSelected(path string, selection ExportSelecti
 	if strings.EqualFold(filepath.Ext(path), ".data") {
 		return errors.New("请通过「导出 Unity .data」选择 Editor，或保存为 .upac")
 	}
+	recorded := p.recordedData()
 	capture, err := p.freezeExport(selection, "")
 	if err != nil {
 		return err
 	}
-	return p.writeExportPart(path, exportPart{path, capture}, 0, 1)
+	if err := p.writeExportPart(path, exportPart{path, capture}, 0, 1); err != nil {
+		return err
+	}
+	p.markSaved(recorded, selection)
+	return nil
 }
 
 func (p *PerfService) writeExportPart(target string, part exportPart, index, count int) error {
@@ -293,6 +342,7 @@ func (p *PerfService) ExportNamedUPAC(target string, selection ExportSelection, 
 	} else if err := validateExportName(filepath.Base(target)); err != nil {
 		return result, err
 	}
+	recorded := p.recordedData()
 	capture, err := p.freezeExport(selection, revision)
 	if err != nil {
 		return result, err
@@ -327,6 +377,7 @@ func (p *PerfService) ExportNamedUPAC(target string, selection ExportSelection, 
 			return UPACExportResult{}, err
 		}
 	}
+	p.markSaved(recorded, selection)
 	return result, nil
 }
 

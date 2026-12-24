@@ -134,7 +134,8 @@ func (p *PerfService) handleAutoconnect(conn net.Conn) {
 		deep, stacks := p.deep, p.callStacks
 		p.mu.Unlock()
 		if current {
-			p.ConnectedPhones()
+			// 查询手机信息可能要等 adb 数秒，不能拖住断开。
+			go p.ConnectedPhones()
 			if deep || stacks {
 				_ = p.client.SetProfilerOptions(deep, stacks)
 			}

@@ -537,7 +537,7 @@ func TestDisconnectStopsReconnect(t *testing.T) {
 	defer player.Stop()
 
 	svc := newTestService()
-	if _, err := svc.connectTCP("127.0.0.1", port, "tcp", true); err != nil {
+	if _, err := svc.connectTCP(context.Background(), "127.0.0.1", port, "tcp", true); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)

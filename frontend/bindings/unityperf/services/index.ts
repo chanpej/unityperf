@@ -42,5 +42,6 @@ export type {
     Status,
     TickEvent,
     UPACExportInfo,
-    UPACExportResult
+    UPACExportResult,
+    WirelessLink
 } from "./models.js";
