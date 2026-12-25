@@ -246,7 +246,7 @@ function App() {
       } else if (tracks?.logs) {
         setLogTab('unity');
         navigate('日志');
-      } else if (tracks?.screens) {
+      } else if (tracks?.screens || tracks?.gpu) {
         navigate('多轨');
       } else {
         navigate('概览');
@@ -477,7 +477,7 @@ function App() {
                 replay={!!status.sourceFile} dropped={status.logsDropped} miniGame={miniGame}/>}
         </section>}
         <div className="analysis-host" hidden={!active}>
-          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} replay={!!status.sourceFile} miniGame={miniGame}
+          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} gpuCounters={api.gpuCounters} replay={!!status.sourceFile} miniGame={miniGame}
             overview={analysisPage==='概览' ? { onExample:showExample,onImport,onAdvanced:()=>navigate('多轨'),
               onConnect:()=>setSection('设备'),connected:status.connected,busy,replay:!!status.sourceFile } : undefined}
             revision={status.totalFrames}

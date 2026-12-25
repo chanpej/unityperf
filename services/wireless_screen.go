@@ -64,6 +64,9 @@ func (p *PerfService) DisconnectWirelessADB(serial string) error {
 			p.energy.enabled = false
 			p.energy.status = "无线 ADB 已断开"
 		}
+		if p.gpu.enabled && p.gpu.serial == serial {
+			p.disableGPUCountersLocked("无线 ADB 已断开")
+		}
 	}
 	p.mu.Unlock()
 	if player {

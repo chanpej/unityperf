@@ -26,6 +26,7 @@ func TestUPACSplitAndCombine(t *testing.T) {
 	for i, sec := range []int64{0, 30, 45, 95} {
 		p.energy.track.Samples = append(p.energy.track.Samples, iosenergy.Sample{TimeNS: sec * int64(time.Second), Segment: i / 2, PID: 3, Values: [5]*float64{&watts}})
 	}
+	p.gpu.track.Append(1, 1, []string{"Clocks / Second"}, []float64{5})
 	p.screen.track.Shots = []screenshots.Shot{{Epoch: 1, TimeNS: 2, JPEG: []byte("screen")}}
 	p.playerLogs.track.Entries = []upac.UnityLog{{ID: 1, ReceivedAt: 1, Level: "Log", Text: "start"}}
 	info := p.UPACExportInfo()
@@ -72,14 +73,14 @@ func TestUPACSplitAndCombine(t *testing.T) {
 		progress = ev.Percent
 	}
 	res := save(dir, true)
-	if len(res.Paths) != 6 || progress != 99 || res.SessionID != combined.SessionID {
+	if len(res.Paths) != 7 || progress != 99 || res.SessionID != combined.SessionID {
 		t.Fatal(res, progress)
 	}
 	replay := newTestService()
 	defer replay.ServiceShutdown()
-	expected := []ExportSelection{{Snapshots: true, Screens: true}, {Energy: true}, {Frames: true}, {PSS: true}, {Screens: true}, {Logs: true}}
+	expected := []ExportSelection{{Snapshots: true, Screens: true}, {Energy: true}, {GPU: true}, {Frames: true}, {PSS: true}, {Screens: true}, {Logs: true}}
 	for i, part := range res.Paths {
-		name := []string{"内存", "功耗", "性能帧", "PSS", "截图", "Unity日志"}[i] + "-" + info.Stamp
+		name := []string{"内存", "功耗", "GPU硬件", "性能帧", "PSS", "截图", "Unity日志"}[i] + "-" + info.Stamp
 		if i == 0 {
 			name += " (1)"
 		}
@@ -99,7 +100,7 @@ func TestUPACSplitAndCombine(t *testing.T) {
 		if i == 0 && (len(f.Screen.Shots) != 0 || string(f.Memory[0].Thumbnail) != "preview") {
 			t.Fatal("bad thumbnail")
 		}
-		if i == 5 && f.Logs.Entries[0].Text != "start" {
+		if i == 6 && f.Logs.Entries[0].Text != "start" {
 			t.Fatal("mixed snapshot times")
 		}
 	}

@@ -1,5 +1,5 @@
 import { PerformanceOverview, type OverviewActions } from './PerformanceOverview';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CpuTimelineFrame, FrameData, FrameRange, HeavyProfile, ProfilerModuleId, SampleNode } from '../types';
 import { DEFAULT_ENABLED, PROFILER_MODULES } from '../lib/profiler';
 import { clampDetailHeight, loadDetailHeight, saveDetailHeight } from '../lib/detailHeight';
@@ -21,11 +21,12 @@ import {
   type Viewport,
 } from '../lib/viewport';
 import { ProfilerToolbar } from './ProfilerToolbar';
-import { ScreenFilmstrip, type ScreenFilmstripData } from './ScreenFilmstrip';
+import { ScreenFilmstrip, type ScreenFilmstripData, type ScreenView } from './ScreenFilmstrip';
 import { ProfilerChart } from './ProfilerChart';
 import { ProfilerDetail, type CpuTab } from './ProfilerDetail';
 
 import { EnergyPanel, type EnergyAPI } from './EnergyPanel';
+import { GpuCounterPanel, type GpuCounterAPI } from './GpuCounterPanel';
 import { MemoryCaptureButton } from './MemoryCaptureButton';
 import { PopoverButton } from './TrackMenu';
 import { Keyboard } from 'lucide-react';
@@ -37,7 +38,7 @@ interface Props {
   suspended?: boolean;
   /** 当前会话已接收的总帧数，含缓冲区已淘汰的帧。 */
   revision?: number;
-  energy?: EnergyAPI; replay?: boolean;
+  energy?: EnergyAPI; gpuCounters?: GpuCounterAPI; replay?: boolean;
   miniGame?: boolean;
   /** 全量帧（测试或小数据）；与 fetchRange 二选一。 */
   frames?: FrameData[];
@@ -138,7 +139,7 @@ const initialVp: Viewport = {
 };
 
 /** Unity Profiler 2022 主视图：实时滚动 / 暂停视野 / 滚轮缩放。 */
-export function ProfilerView({ suspended = false, focus, overview, revision, miniGame, energy, replay=false,
+export function ProfilerView({ suspended = false, focus, overview, revision, miniGame, energy, gpuCounters, replay=false,
   frames, totalCount, fetchRange, getFrame, getHierarchy, getTimeline, getHeavyProfile, recording, connected,
   getScreenshots, setScreenCapture, wirelessAddress, startWireless, enableWireless,
   deepProfiling = false, deepProfilerSupported, callStacks = false,
@@ -146,6 +147,8 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
 }: Props) {
   const [chartHost,setChartHost] = useState<HTMLDivElement | null>(null);
   const [energyHost, setEnergyHost] = useState<HTMLSpanElement | null>(null);
+  const [gpuHost, setGpuHost] = useState<HTMLSpanElement | null>(null);
+  const [gpuChartHost, setGpuChartHost] = useState<HTMLDivElement | null>(null);
   const [screenHost, setScreenHost] = useState<HTMLSpanElement | null>(null);
   const [energyRange,setEnergyRange]=useState<FrameRange | null>(null);
   const [enabled, setEnabled] = useState<ProfilerModuleId[]>(DEFAULT_ENABLED);
@@ -156,6 +159,7 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
   const [pickedFrame, setPickedFrame] = useState<{ index: number; frame: FrameData } | null>(null);
   const [rangeError, setRangeError] = useState(false);
   const [retry,setRetry] = useState(0);
+  const [screenView, setScreenView] = useState<ScreenView>({ preview: false });
   const [heavyRange, setHeavyRange] = useState<FrameRange | null>(null);
   const [timelineRange, setTimelineRange] = useState<FrameRange | null>(null);
   const [cpuTab, setCpuTab] = useState<CpuTab>('hierarchy');
@@ -368,6 +372,8 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
   };
 
   const visibleMods = PROFILER_MODULES.filter((m) => enabled.includes(m.id));
+  // GPU 硬件曲线紧跟 GPU Usage，方便上下对照；那条轨道关掉时排在最后。
+  const gpuAfter = (visibleMods.find((m) => m.id === 'gpu') ?? visibleMods[visibleMods.length - 1])?.id;
   const chartLayoutRevision = visibleMods.map((m) => m.id).join('|');
   const canScroll = total > windowed.visible;
   const viewEnd = total === 0 ? 0 : Math.min(total - 1, windowed.start + windowed.visible - 1);
@@ -435,8 +441,9 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
             {m.label}
           </label>
         ))}
-        {(energy || (getScreenshots && setScreenCapture)) && <span className="track-sep" aria-hidden />}
+        {(energy || gpuCounters || (getScreenshots && setScreenCapture)) && <span className="track-sep" aria-hidden />}
         {energy && <span ref={setEnergyHost} className="track-slot" />}
+        {gpuCounters && <span ref={setGpuHost} className="track-slot" />}
         {getScreenshots && setScreenCapture && <span ref={setScreenHost} className="track-slot" />}
         <span className="profiler-modules-tools">
           <MemoryCaptureButton compact miniGame={miniGame} connected={connected} />
@@ -457,8 +464,12 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
       </div>
       {energy && <EnergyPanel chartHost={chartHost} controlHost={energyHost} api={energy} replay={replay} start={windowed.start} count={total ? windowed.visible : 0} selected={windowed.selected} range={energyRange ?? cpuRange} onSelect={clampSeek} onRange={r=>{setEnergyRange(r);setHeavyRange(r);setTimelineRange(r);}} onWheel={onWheelChart}
         follow={recording && windowed.follow} />}
+      {gpuCounters && <GpuCounterPanel chartHost={gpuChartHost} controlHost={gpuHost} api={gpuCounters} replay={replay}
+        start={windowed.start} count={total ? windowed.visible : 0} selected={windowed.selected} range={energyRange ?? cpuRange}
+        onSelect={clampSeek} onRange={r=>{setEnergyRange(r);setHeavyRange(r);setTimelineRange(r);}} onWheel={onWheelChart}
+        follow={recording && windowed.follow} />}
       {getScreenshots && setScreenCapture && (
-        <ScreenFilmstrip controlHost={screenHost} miniGame={miniGame} wirelessAddress={wirelessAddress} fetchStrip={getScreenshots} setCapture={setScreenCapture} startWireless={startWireless} enableWireless={enableWireless} connected={connected}
+        <ScreenFilmstrip replay={replay} view={screenView} onViewChange={setScreenView} controlHost={screenHost} miniGame={miniGame} wirelessAddress={wirelessAddress} fetchStrip={getScreenshots} setCapture={setScreenCapture} startWireless={startWireless} enableWireless={enableWireless} connected={connected}
           start={windowed.start} count={Math.min(windowed.visible, Math.max(0, total - windowed.start))}
           selected={windowed.selected} onSelect={clampSeek} follow={recording && windowed.follow} />
       )}
@@ -468,9 +479,8 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
         data-testid="profiler-charts"
         title="滚轮上下滚动，Ctrl+滚轮缩放"
       >
-        {visibleMods.map((m) => (
+        {visibleMods.map((m) => (<Fragment key={m.id}>
           <ProfilerChart
-            key={m.id}
             module={m}
             frames={slice}
             selectedIndex={chartSelected}
@@ -498,7 +508,8 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
             layoutRevision={chartLayoutRevision}
             fillAvailableHeight
           />
-        ))}
+          {gpuCounters && m.id === gpuAfter && <div ref={setGpuChartHost} style={{ display: 'contents' }} />}
+        </Fragment>))}
       </div>
       <div className="profiler-scroll-wrap">
         <input

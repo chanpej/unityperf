@@ -11,6 +11,8 @@ export type {
     EnergyView,
     ExportProgressEvent,
     ExportSelection,
+    GPUCounterSeries,
+    GPUCounterView,
     GPUTarget,
     HeavyProfile,
     HeavySample,

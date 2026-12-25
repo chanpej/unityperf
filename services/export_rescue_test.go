@@ -17,7 +17,7 @@ import (
 	"unityperf/internal/upac"
 )
 
-var everything = ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, Logs: true}
+var everything = ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, GPU: true, Logs: true}
 
 func TestExportLeavesOutOnlyWhatCannotBeSaved(t *testing.T) {
 	p := newTestService()

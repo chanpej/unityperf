@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"unityperf/internal/gpucounters"
 	"unityperf/internal/iosenergy"
 	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
@@ -66,6 +67,7 @@ type File struct {
 	SessionID string
 	Logs      LogTrack
 	Energy    iosenergy.Track
+	GPU       gpucounters.Track
 	Frames    []profileframe.Frame
 	Notes     []string
 	Memory    []MemoryEntry
@@ -152,7 +154,7 @@ func Encode(w io.Writer, file File) error {
 }
 
 func (file File) empty() bool {
-	return len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.Screen.Shots) == 0 && len(file.Logs.Entries) == 0
+	return len(file.Raw) == 0 && len(file.Memory) == 0 && len(file.Frames) == 0 && len(file.Energy.Samples) == 0 && len(file.GPU.Samples) == 0 && len(file.Screen.Shots) == 0 && len(file.Logs.Entries) == 0
 }
 
 func encode(w io.Writer, file File, progress func(done, total int)) error {
@@ -195,6 +197,9 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 	}
 	if len(file.Logs.Entries) > 0 {
 		flags |= logFlag
+	}
+	if len(file.GPU.Samples) > 0 {
+		flags |= gpuFlag
 	}
 	if err := (header{Magic: Magic, Version: versionForFlags(flags), Flags: flags, ChunkCount: uint32(len(file.Raw)), MetaLen: uint32(len(metadata))}).writeTo(w); err != nil {
 		return err
@@ -249,7 +254,12 @@ func encode(w io.Writer, file File, progress func(done, total int)) error {
 		}
 	}
 	if flags&logFlag != 0 {
-		return writeLogs(w, file.Logs)
+		if err := writeLogs(w, file.Logs); err != nil {
+			return err
+		}
+	}
+	if flags&gpuFlag != 0 {
+		return writeGPU(w, file.GPU)
 	}
 	return nil
 }
@@ -287,6 +297,8 @@ func LoadFile(path string) (File, error) {
 
 func versionForFlags(flags uint16) uint16 {
 	switch {
+	case flags&gpuFlag != 0:
+		return gpuVersion
 	case flags&logFlag != 0:
 		return logVersion
 	case flags&energyFlag != 0:
@@ -313,13 +325,13 @@ func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error
 	if h.Magic != Magic {
 		return File{}, ErrBadMagic
 	}
-	if h.Version < Version || h.Version > logVersion {
+	if h.Version < Version || h.Version > gpuVersion {
 		return File{}, fmt.Errorf("%w：%d", ErrUnsupportedVersion, h.Version)
 	}
 	if h.MetaLen > maxMetadataBytes {
 		return File{}, fmt.Errorf("握手信息过大（%d 字节）", h.MetaLen)
 	}
-	if h.Flags & ^(screenFlag|memoryFlag|framesFlag|energyFlag|logFlag) != 0 ||
+	if h.Flags & ^(screenFlag|memoryFlag|framesFlag|energyFlag|logFlag|gpuFlag) != 0 ||
 		h.Version != versionForFlags(h.Flags) || (h.Flags&framesFlag != 0 && h.ChunkCount != 0) {
 		return File{}, errors.New("无效的 UPAC 功能标记")
 	}
@@ -411,6 +423,12 @@ func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error
 		out.Logs, err = readLogs(r)
 		if err != nil {
 			return File{}, fmt.Errorf("读取 Unity 日志失败：%w", err)
+		}
+	}
+	if h.Flags&gpuFlag != 0 {
+		out.GPU, err = readGPU(r)
+		if err != nil {
+			return File{}, fmt.Errorf("读取 GPU 计数器失败：%w", err)
 		}
 	}
 	var trailing [1]byte

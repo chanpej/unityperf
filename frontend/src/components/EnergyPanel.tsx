@@ -183,14 +183,22 @@ function latestSampleAt(bins: EnergyBin[], index: number, metric: number) {
   return undefined;
 }
 
-function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel, view, origin, metric, sampleIndex, onSampleSelect, follow = false }:
-  EnergyPanelProps & { view?: EnergyWindow; origin: number; metric: number; sampleIndex: number | null; onSampleSelect: (index:number)=>void }) {
+/** 让其他轨道借用这套曲线：自带名称、单位和颜色。 */
+export interface ChartSpec {
+  id: string; title: string; label: string; color: string;
+  /** 固定的纵轴上限，例如百分比用 100。 */
+  ceiling?: number;
+  format: (value: number | null | undefined) => string;
+}
+
+export function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel, view, origin, metric, sampleIndex, onSampleSelect, follow = false, spec }:
+  Omit<EnergyPanelProps, 'api' | 'chartHost' | 'controlHost'> & { spec?: ChartSpec; view?: EnergyWindow; origin: number; metric: number; sampleIndex: number | null; onSampleSelect: (index:number)=>void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ pointer: number; anchor: number; range: boolean } | null>(null);
   const android = view?.source === 'android-battery';
   const metrics = android ? androidMetrics : iphoneMetrics;
-  const resize = useChartHeight(`energy-${android ? 'android' : 'ios'}-${metric}`, metrics[metric]);
-  const score = (value: number | undefined | null) => value == null ? '—' : `${fmt(value)} ${android ? ['W','mA','V'][metric] : '分'}`;
+  const resize = useChartHeight(spec?.id ?? `energy-${android ? 'android' : 'ios'}-${metric}`, spec?.label ?? metrics[metric]);
+  const score = (value: number | undefined | null) => spec ? spec.format(value) : value == null ? '—' : `${fmt(value)} ${android ? ['W','mA','V'][metric] : '分'}`;
   const data = view?.bins ?? [];
   const index = selected - origin;
   const standalone = !!view?.sampleAxis;
@@ -201,6 +209,8 @@ function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel
   const hi = range ? Math.min(data.length - 1, range.end - origin) : index;
   const rows = lo >= 0 && hi >= lo ? data.slice(lo, hi + 1) : [];
   const peak = rows.reduce<number | null>((v,b) => b.values[metric] == null ? v : Math.max(v ?? 0,b.values[metric]!), null);
+  const measured = rows.flatMap(b => b.values[metric] ?? []);
+  const average = measured.length ? measured.reduce((a,b) => a+b, 0) / measured.length : null;
   useEffect(() => {
     const el = canvas.current; if (!el) return;
     function paint() {
@@ -215,7 +225,7 @@ function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel
       if (plotWidth <= 0) return;
       const dx = plotWidth / columns;
       const top = 9, bottom = height - 8;
-      const maxValue = Math.max(0, ...data.map(bin => bin.values[metric] ?? 0));
+      const maxValue = data.reduce((most, bin) => Math.max(most, bin.values[metric] ?? 0), spec?.ceiling ?? 0);
       const magnitude = maxValue ? 10 ** Math.floor(Math.log10(maxValue)) : 1;
       const scale = ([1,2,5,10].find(n => n * magnitude >= maxValue) ?? 10) * magnitude;
       ctx.font = '10px sans-serif';
@@ -228,7 +238,7 @@ function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel
       }
       ctx.save();ctx.beginPath();ctx.rect(Y_AXIS_WIDTH,0,plotWidth,height);ctx.clip();
       if (!standalone && range) {ctx.fillStyle = '#548ccc32';ctx.fillRect(Y_AXIS_WIDTH+(range.start-start)*dx,0,(range.end-range.start+1)*dx,height);}
-      ctx.strokeStyle = ctx.fillStyle = '#12a377';
+      ctx.strokeStyle = ctx.fillStyle = spec?.color ?? '#12a377';
       ctx.lineWidth = 1.7;
       let previous: {x:number; y:number; segment:number} | undefined;
       let gapMs = 0;
@@ -289,9 +299,9 @@ function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel
     if (gesture.range) onRange({ start: Math.min(gesture.anchor, index), end: Math.max(gesture.anchor, index) });
   }
   return <><div className="profiler-chart energy-chart" style={resize.style}><div className="profiler-chart-meta">
-      <span className="profiler-chart-title">{android ? 'Android' : 'iPhone'} · {metrics[metric]}</span>
-      <strong>{score(current?.values[metric])}</strong><small>{current?.name ? (android ? `整机电池 · ${current.seconds.toFixed(1)} 秒` : `${current.name} · PID ${current.pid} · 采样 ${current.seconds} 秒`) : '当前时段无样本'}</small>
-    </div><canvas ref={canvas} tabIndex={0} aria-label={`${metrics[metric]}曲线`}
+      <span className="profiler-chart-title">{spec?.title ?? `${android ? 'Android' : 'iPhone'} · ${metrics[metric]}`}</span>
+      <strong>{score(current?.values[metric])}</strong><small>{current?.name ? (spec ? current.name : android ? `整机电池 · ${current.seconds.toFixed(1)} 秒` : `${current.name} · PID ${current.pid} · 采样 ${current.seconds} 秒`) : '当前时段无样本'}</small>
+    </div><canvas ref={canvas} tabIndex={0} aria-label={`${spec?.label ?? metrics[metric]}曲线`}
       title="按住左键拖动游标，或按住 ← / → 连续移动。Unity 帧时间轴支持 Shift + 拖动框选。"
       onPointerDown={event => {
         if (!columns || event.button !== 0) return;
@@ -312,5 +322,6 @@ function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel
         onSampleSelect(Math.max(0, Math.min(columns - 1, next)));
       }} />{resize.handle}</div>
 
-      {!standalone && range && lo<=hi && <div className="energy-summary">可见选区 {fmt(rows.reduce((n,b)=>n+b.durationMs,0)/1000)} s · 有效覆盖 {fmt(rows.reduce((n,b)=>n+b.coveredMs,0)/1000)} s · 峰值 {score(peak)}</div>}</>;
+      {!standalone && range && lo<=hi && <div className="energy-summary">{spec ? `可见选区 · 平均 ${score(average)} · 峰值 ${score(peak)}`
+        : <>可见选区 {fmt(rows.reduce((n,b)=>n+b.durationMs,0)/1000)} s · 有效覆盖 {fmt(rows.reduce((n,b)=>n+b.coveredMs,0)/1000)} s · 峰值 {score(peak)}</>}</div>}</>;
 }

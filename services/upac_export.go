@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
 
+	"unityperf/internal/gpucounters"
 	"unityperf/internal/iosenergy"
 	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
@@ -31,6 +33,8 @@ type UPACExportInfo struct {
 	PSS           int             `json:"pss"`
 	EnergyMs      int64           `json:"energyMs"`
 	EnergySamples int             `json:"energySamples"`
+	GPUMs         int64           `json:"gpuMs"`
+	GPUSamples    int             `json:"gpuSamples"`
 	LogCount      int             `json:"logCount"`
 	LogsDropped   uint64          `json:"logsDropped"`
 	Stamp         string          `json:"stamp"`
@@ -40,17 +44,17 @@ type UPACExportInfo struct {
 // recordedData identifies what a live recording contains. Unity logs are left
 // out: they arrive without a recording and are not worth a warning.
 type recordedData struct {
-	generation, frames              uint64
-	snapshots, pss, screens, energy int
+	generation, frames                   uint64
+	snapshots, pss, screens, energy, gpu int
 }
 
 func (d recordedData) empty() bool {
-	return d.frames == 0 && d.snapshots == 0 && d.pss == 0 && d.screens == 0 && d.energy == 0
+	return d.frames == 0 && d.snapshots == 0 && d.pss == 0 && d.screens == 0 && d.energy == 0 && d.gpu == 0
 }
 
 func (p *PerfService) recordedDataLocked() recordedData {
 	data := recordedData{generation: p.captureGeneration, frames: p.session.Total(),
-		screens: len(p.screen.track.Shots), energy: len(p.energy.track.Samples)}
+		screens: len(p.screen.track.Shots), energy: len(p.energy.track.Samples), gpu: len(p.gpu.track.Samples)}
 	for _, entry := range p.memoryEntries {
 		if entry.Source == "pss" {
 			data.pss++
@@ -71,7 +75,7 @@ func (p *PerfService) recordedData() recordedData {
 // before the export starts, so anything recorded meanwhile stays unsaved.
 func (p *PerfService) markSaved(data recordedData, selection ExportSelection) {
 	missing := (data.frames > 0 && !selection.Frames) || (data.screens > 0 && !selection.Screens) ||
-		(data.energy > 0 && !selection.Energy) || (data.snapshots > 0 && !selection.Snapshots) || (data.pss > 0 && !selection.PSS)
+		(data.energy > 0 && !selection.Energy) || (data.gpu > 0 && !selection.GPU) || (data.snapshots > 0 && !selection.Snapshots) || (data.pss > 0 && !selection.PSS)
 	if missing {
 		return
 	}
@@ -103,11 +107,16 @@ func (p *PerfService) UPACExportInfo() UPACExportInfo {
 	info := UPACExportInfo{
 		Stamp: time.Now().Format(exportTimeLayout), Revision: p.exportKeyLocked(),
 		FrameCount: p.session.Len(), Screens: len(p.screen.track.Shots),
-		EnergySamples: len(samples), LogCount: len(p.playerLogs.track.Entries), LogsDropped: p.playerLogs.track.Dropped,
+		EnergySamples: len(samples), GPUSamples: len(p.gpu.track.Samples), LogCount: len(p.playerLogs.track.Entries), LogsDropped: p.playerLogs.track.Dropped,
 	}
 	for i := 1; i < len(samples); i++ {
 		if samples[i].Segment == samples[i-1].Segment {
 			info.EnergyMs += samples[i].TimeNS/int64(time.Millisecond) - samples[i-1].TimeNS/int64(time.Millisecond)
+		}
+	}
+	for i, row := range p.gpu.track.Samples {
+		if i > 0 && row.Segment == p.gpu.track.Samples[i-1].Segment {
+			info.GPUMs += row.TimeNS/int64(time.Millisecond) - p.gpu.track.Samples[i-1].TimeNS/int64(time.Millisecond)
 		}
 	}
 	for _, row := range p.memoryEntries {
@@ -122,7 +131,7 @@ func (p *PerfService) UPACExportInfo() UPACExportInfo {
 		}
 	}
 	info.Available = ExportSelection{Frames: info.FrameCount > 0, Screens: info.Screens+info.Thumbnails > 0, Snapshots: info.Snapshots > 0,
-		PSS: info.PSS > 0, Energy: info.EnergySamples > 0, Logs: info.LogCount > 0}
+		PSS: info.PSS > 0, Energy: info.EnergySamples > 0, GPU: info.GPUSamples > 0, Logs: info.LogCount > 0}
 	return info
 }
 
@@ -169,6 +178,13 @@ func (p *PerfService) freezeExport(selection ExportSelection, expected string) (
 		energy.Samples = append([]iosenergy.Sample(nil), energy.Samples...)
 		energy.Offsets = maps.Clone(energy.Offsets)
 	}
+	var gpu gpucounters.Track
+	if selection.GPU {
+		gpu = p.gpu.track
+		gpu.Metrics = slices.Clone(gpu.Metrics)
+		gpu.Samples = slices.Clone(gpu.Samples)
+		gpu.Offsets = maps.Clone(gpu.Offsets)
+	}
 	var logs upac.LogTrack
 	if selection.Logs {
 		logs = p.playerLogs.track
@@ -195,13 +211,13 @@ func (p *PerfService) freezeExport(selection ExportSelection, expected string) (
 			frames, backup = nil, frames
 		}
 	}
-	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 && len(energy.Samples) == 0 && len(screen.Shots) == 0 && len(logs.Entries) == 0 {
+	if len(raw) == 0 && len(memory) == 0 && len(frames) == 0 && len(energy.Samples) == 0 && len(gpu.Samples) == 0 && len(screen.Shots) == 0 && len(logs.Entries) == 0 {
 		return upac.File{}, errors.New("所选类型没有可导出的数据")
 	}
 	if len(frames) > 0 && len(notes) == 0 {
 		notes = []string{"保存了已解析的帧数据；原始 PD3U 数据流不可用。"}
 	}
-	return upac.File{SessionID: sessionID, Logs: logs, Energy: energy, Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Backup: backup, Screen: screen}, nil
+	return upac.File{SessionID: sessionID, Logs: logs, Energy: energy, GPU: gpu, Frames: frames, Notes: notes, Memory: memory, Phone: phone, Handshake: hs, Raw: raw, Backup: backup, Screen: screen}, nil
 }
 
 type exportPart struct {
@@ -235,6 +251,9 @@ func splitExport(dir, stamp string, capture upac.File, filenames map[string]stri
 	}
 	if len(capture.Energy.Samples) > 0 {
 		add("energy", "功耗", upac.File{Energy: capture.Energy})
+	}
+	if len(capture.GPU.Samples) > 0 {
+		add("gpu", "GPU硬件", upac.File{GPU: capture.GPU})
 	}
 	if len(capture.Frames)+len(capture.Raw) > 0 {
 		add("frames", "性能帧", upac.File{Frames: capture.Frames, Raw: capture.Raw, Backup: capture.Backup, Notes: capture.Notes})

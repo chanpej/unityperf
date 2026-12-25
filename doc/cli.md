@@ -113,6 +113,7 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式提供 70 个�
 | 帧与统计 | stats、frames、latest、slowest、frame、hierarchy、timeline、heavy、hotspots |
 | 画面与内存 | screen-start、screen-stop、screens、memory-list、memory-detail、memory-progress、memory-open、snapshot、pss |
 | 功耗 | energy-devices、iphone-processes、energy-start、energy-stop、energy-status、energy |
+| GPU 硬件计数器 | gpu-counters-start、gpu-counters-stop、gpu-counters-status、gpu-counters |
 | 日志 | player-logs、adb-logs、log-files、log-preview、log-copy、ios-logs、ios-reports、ios-preview、ios-copy |
 | Unity 帧与 Android GPU | render-events、render-detail、gpu-target、gpu-attach、gpu-restart、gpu-status、gpu-capture、gpu-stop |
 | 本地 RDC | rdc-history、rdc-copy、rdc-open、rdc-event、rdc-pixel、rdc-shader、rdc-counters、rdc-close |

@@ -20,11 +20,12 @@ func TestSelectiveUPACRoundTrip(t *testing.T) {
 	p.memoryEntries = []upac.MemoryEntry{{Source: "snap", Data: []byte("snapshot"), Thumbnail: []byte("thumb")}, {Source: "pss"}}
 	value := 1.
 	p.energy.track.Samples = []iosenergy.Sample{{PID: 1, TimeNS: 1, Values: [5]*float64{&value}}}
+	p.gpu.track.Append(1, 1, []string{"Clocks / Second"}, []float64{5})
 	replay := NewPerfService()
 	defer replay.ServiceShutdown()
 	dir := t.TempDir()
-	for mask := 0; mask < 64; mask++ {
-		want := ExportSelection{Frames: mask&1 != 0, Screens: mask&2 != 0, Snapshots: mask&4 != 0, PSS: mask&8 != 0, Energy: mask&16 != 0, Logs: mask&32 != 0}
+	for mask := 0; mask < 128; mask++ {
+		want := ExportSelection{Frames: mask&1 != 0, Screens: mask&2 != 0, Snapshots: mask&4 != 0, PSS: mask&8 != 0, Energy: mask&16 != 0, Logs: mask&32 != 0, GPU: mask&64 != 0}
 		path := filepath.Join(dir, fmt.Sprintf("%d.upac", mask))
 		err := p.ExportCaptureSelected(path, want)
 		if mask == 0 {

@@ -60,6 +60,35 @@ export interface ExportSelection {
     "snapshots": boolean;
     "pss": boolean;
     "energy": boolean;
+    "gpu": boolean;
+}
+
+export interface GPUCounterSeries {
+    "metric": string;
+    "values": (number | null)[] | null;
+}
+
+export interface GPUCounterView {
+    "enabled": boolean;
+    "serial": string;
+    "preset": string;
+    "status": string;
+    "failed": boolean;
+    "samples": number;
+
+    /**
+     * Metrics lists everything recorded; Latest follows the same order.
+     */
+    "metrics": string[] | null;
+    "latest": (number | null)[] | null;
+    "series": GPUCounterSeries[] | null;
+
+    /**
+     * SampleAxis marks a 30 second window without Unity frames.
+     */
+    "sampleAxis": boolean;
+    "historyMaxMs": number;
+    "windowStartMs": number;
 }
 
 export interface GPUTarget {
@@ -409,6 +438,8 @@ export interface UPACExportInfo {
     "pss": number;
     "energyMs": number;
     "energySamples": number;
+    "gpuMs": number;
+    "gpuSamples": number;
     "logCount": number;
     "logsDropped": number;
     "stamp": string;

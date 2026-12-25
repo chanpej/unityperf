@@ -68,7 +68,7 @@ func main() {
 	}
 	metadata := map[string]any{
 		"sessionId": capture.SessionID, "screenShots": len(capture.Screen.Shots),
-		"phone": capture.Phone, "energySamples": len(capture.Energy.Samples), "memory": capture.Memory, "handshake": capture.Handshake, "savedFrames": len(capture.Frames), "notes": capture.Notes, "rawChunks": len(capture.Raw),
+		"phone": capture.Phone, "energySamples": len(capture.Energy.Samples), "gpuCounterSamples": len(capture.GPU.Samples), "gpuCounterMetrics": capture.GPU.Metrics, "memory": capture.Memory, "handshake": capture.Handshake, "savedFrames": len(capture.Frames), "notes": capture.Notes, "rawChunks": len(capture.Raw),
 		"logCount": len(capture.Logs.Entries), "logsDropped": capture.Logs.Dropped,
 	}
 	if *metadataOnly {

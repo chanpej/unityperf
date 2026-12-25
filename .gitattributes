@@ -5,6 +5,7 @@ frontend/bindings/**/*.ts text eol=lf
 frontend/index.html text eol=lf
 frontend/public/*.css text eol=lf
 internal/capture/editor_export.cs text eol=lf
+internal/gpucounters/run.sh text eol=lf
 internal/iosenergy/worker.py text eol=lf
 internal/ioslogs/worker.py text eol=lf
 internal/rdpack/assets/*.json text eol=lf
@@ -14,5 +15,6 @@ services/renderdoc*.py text eol=lf
 
 *.exe binary
 *.zip binary
+*.gz binary
 *.rar binary
 *.uppc binary

@@ -109,6 +109,7 @@ type PerfService struct {
 	replay            renderDocReplay
 	studio            renderDocStudio
 	energy            energyState
+	gpu               gpuCounterState
 	connectPhoneIP    string
 	connectionMu      sync.Mutex
 	mu                sync.Mutex
@@ -209,6 +210,7 @@ func (p *PerfService) ServiceShutdown() error {
 	p.shutdownRenderDoc()
 	p.Disconnect()
 	p.waitEnergyShutdown()
+	p.waitGPUCounters()
 	close(p.stopUI)
 	p.mu.Lock()
 	f := p.logFile
@@ -475,6 +477,7 @@ func (p *PerfService) connectTCP(ctx context.Context, host string, port int, tra
 	}
 	if fresh {
 		p.resetEnergyLocked()
+		p.resetGPUCountersLocked()
 		p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 		p.session.ClearAll()
 		p.captureGeneration++
@@ -495,6 +498,7 @@ func (p *PerfService) connectTCP(ctx context.Context, host string, port int, tra
 		p.rawGap = false
 	}
 	p.startEnergyLocked()
+	p.startGPUCountersLocked()
 	p.lastErr = ""
 	p.mu.Unlock()
 
@@ -577,6 +581,7 @@ func (p *PerfService) Disconnect() {
 	p.stopEnergyLocked()
 	p.energy.enabled = false
 	p.energy.status = ""
+	p.disableGPUCountersLocked("")
 	p.stopScreenLocked()
 	incoming := p.incoming
 	p.incoming = nil
@@ -731,6 +736,7 @@ func (p *PerfService) clearLocked() {
 	// cannot replay that suffix. Keep normalized frames until a fresh header.
 	p.rawGap = connected
 	p.resetEnergyLocked()
+	p.resetGPUCountersLocked()
 	p.resetScreenLocked(false)
 	if connected || p.screen.epoch > 0 {
 		p.screen.epoch = 1
@@ -741,6 +747,7 @@ func (p *PerfService) clearLocked() {
 	// belongs to a live capture and must retain raw data for export.
 	p.captureRaw = connected || p.wantLive
 	p.startEnergyLocked()
+	p.startGPUCountersLocked()
 }
 
 // SetRecording 开关抓取。连接保持不变；暂停时丢弃新到的帧，已采集数据保留。
@@ -760,11 +767,13 @@ func (p *PerfService) SetRecording(on bool) {
 	}
 	if on {
 		p.startEnergyLocked()
+		p.startGPUCountersLocked()
 	} else {
 		p.stopEnergyLocked()
 		if p.energy.enabled {
 			p.energy.status = "已暂停"
 		}
+		p.pauseGPUCountersLocked()
 	}
 	p.mu.Unlock()
 	p.logf("采集开关: recording=%v", on)
@@ -914,7 +923,7 @@ func (p *PerfService) RevealExport(path string) error {
 
 // ExportCapture stores the current PD3U stream as a native .upac archive.
 func (p *PerfService) ExportCapture(path string) error {
-	return p.ExportCaptureSelected(path, ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, Logs: true})
+	return p.ExportCaptureSelected(path, ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, GPU: true, Logs: true})
 }
 
 type ExportSelection struct {
@@ -924,6 +933,7 @@ type ExportSelection struct {
 	Snapshots bool `json:"snapshots"`
 	PSS       bool `json:"pss"`
 	Energy    bool `json:"energy"`
+	GPU       bool `json:"gpu"`
 }
 
 func (p *PerfService) ExportUnityData(path, editor string) (int, error) {
@@ -982,7 +992,7 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}
-	if len(file.Raw) > 0 && onlyStreamMetadata(file.Raw) && (len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0 || len(file.Logs.Entries) > 0) {
+	if len(file.Raw) > 0 && onlyStreamMetadata(file.Raw) && (len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0 || len(file.GPU.Samples) > 0 || len(file.Logs.Entries) > 0) {
 		file.Raw = nil
 	}
 	if len(file.Raw) == 0 {
@@ -1058,7 +1068,7 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 	// Publish every track together. A live callback must never append a frame
 	// between replacing the replay data and turning off recording.
 	p.mu.Lock()
-	if example && (p.client.Connected() || (p.wantLive && p.incoming == nil) || p.sourceFile != "" || p.session.Len() != 0 || p.session.RawLen() != 0 || len(p.memoryEntries) != 0 || len(p.screen.track.Shots) != 0 || len(p.energy.track.Samples) != 0 || len(p.playerLogs.track.Entries) > 0 || p.energy.enabled) {
+	if example && (p.client.Connected() || (p.wantLive && p.incoming == nil) || p.sourceFile != "" || p.session.Len() != 0 || p.session.RawLen() != 0 || len(p.memoryEntries) != 0 || len(p.screen.track.Shots) != 0 || len(p.energy.track.Samples) != 0 || len(p.playerLogs.track.Entries) > 0 || p.energy.enabled || len(p.gpu.track.Samples) != 0 || p.gpu.enabled) {
 		p.mu.Unlock()
 		return 0, errors.New("请先保存并清空当前会话，再打开示例")
 	}
@@ -1069,8 +1079,11 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 	}
 	p.resetScreenLocked(true)
 	p.resetEnergyLocked()
+	p.resetGPUCountersLocked()
 	p.energy.enabled = false
 	p.energy.track = file.Energy
+	p.disableGPUCountersLocked("")
+	p.gpu.track = file.GPU
 	p.screen.track = file.Screen
 	p.sourceFile = path
 	p.loadedHS = file.Handshake
@@ -1116,6 +1129,12 @@ func (p *PerfService) onFrame(frame profileframe.Frame) {
 			off := now - frame.PlayerEndNS
 			if old, ok := p.energy.track.Offsets[frame.ClockEpoch]; !ok || off < old {
 				p.energy.track.Offsets[frame.ClockEpoch] = off
+			}
+			if old, ok := p.gpu.track.Offsets[frame.ClockEpoch]; !ok || off < old {
+				if p.gpu.track.Offsets == nil {
+					p.gpu.track.Offsets = make(map[int]int64)
+				}
+				p.gpu.track.Offsets[frame.ClockEpoch] = off
 			}
 		}
 	}

@@ -18,6 +18,9 @@ import * as adbforward$0 from "../internal/adbforward/models.js";
 import * as collector$0 from "../internal/collector/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as gpucounters$0 from "../internal/gpucounters/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as iosenergy$0 from "../internal/iosenergy/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -305,6 +308,25 @@ export function Frames(offset: number, limit: number): $CancellablePromise<proto
     return $Call.ByID(1324214342, offset, limit);
 }
 
+/**
+ * GPUCounterDevices lists ADB phones, the one running the game first.
+ */
+export function GPUCounterDevices(): $CancellablePromise<adbforward$0.Device[] | null> {
+    return $Call.ByID(4003401357);
+}
+
+export function GPUCounterPresets(): $CancellablePromise<gpucounters$0.Preset[] | null> {
+    return $Call.ByID(1099744198);
+}
+
+/**
+ * GPUCounterWindow returns the requested metrics for a range of frames. Without
+ * aligned frames it returns 30 seconds; positionMS picks where, -1 the newest.
+ */
+export function GPUCounterWindow(offset: number, count: number, positionMS: number, metrics: string[] | null): $CancellablePromise<$models.GPUCounterView> {
+    return $Call.ByID(1536614390, offset, count, positionMS, metrics);
+}
+
 export function GetMemoryCaptureProgress(): $CancellablePromise<$models.MemoryCaptureProgress> {
     return $Call.ByID(4200906772);
 }
@@ -479,6 +501,14 @@ export function SetDeepProfiling(on: boolean): $CancellablePromise<void> {
 
 export function SetEnergyCapture(enabled: boolean, target: string): $CancellablePromise<void> {
     return $Call.ByID(871650210, enabled, target);
+}
+
+/**
+ * SetGPUCounterCapture turns the counter track on or off. An empty serial means
+ * the phone running the game, or the only one connected.
+ */
+export function SetGPUCounterCapture(enabled: boolean, serial: string, preset: string): $CancellablePromise<void> {
+    return $Call.ByID(426271696, enabled, serial, preset);
 }
 
 /**

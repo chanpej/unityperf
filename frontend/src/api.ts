@@ -26,6 +26,10 @@ export const api = {
   endRenderDebug: PerfService.EndRenderDebug,
   captureRenderEvents: async () => await PerfService.CaptureRenderEvents() ?? [],
   energy: { devices: async () => await PerfService.AndroidEnergyDevices() ?? [], processes: async () => await PerfService.IPhoneProcesses() ?? [], read: PerfService.EnergyHistoryWindow, set: PerfService.SetEnergyCapture },
+  gpuCounters: {
+    read: PerfService.GPUCounterWindow, set: PerfService.SetGPUCounterCapture,
+    devices: async () => await PerfService.GPUCounterDevices() ?? [], presets: async () => await PerfService.GPUCounterPresets() ?? [],
+  },
   screenFilmstrip: (offset: number, count: number, selected: number) => screenService.ScreenFilmstrip(offset, count, selected),
   connectedPhones: async () => { const result = await PerfService.ConnectedPhones(); return { ...result, devices: result.devices ?? [] }; },
   startWirelessScreenCapture: (address: string) => PerfService.StartWirelessScreenCapture(address),

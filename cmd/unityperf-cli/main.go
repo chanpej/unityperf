@@ -247,7 +247,7 @@ func run(argv []string, in io.Reader, out io.Writer) int {
 			if !stream {
 				switch req.Command {
 				case "connect", "connect-ip", "disconnect", "listen", "pause", "resume", "clear", "live", "deep-profile", "call-stacks", "wait",
-					"screen-start", "screen-stop", "energy-start", "energy-stop", "gpu-attach", "gpu-restart", "gpu-stop", "gpu-capture", "rdc-close", "view":
+					"screen-start", "screen-stop", "energy-start", "energy-stop", "gpu-counters-start", "gpu-counters-stop", "gpu-attach", "gpu-restart", "gpu-stop", "gpu-capture", "rdc-close", "view":
 					return ctl.Failure(req, "invalid_arguments", errors.New("此操作需要 --pid 桌面会话或 stdio 持久会话"))
 				}
 			}

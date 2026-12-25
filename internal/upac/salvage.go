@@ -54,6 +54,13 @@ func Salvage(file File) (File, []string) {
 			out.Energy = file.Energy
 		}
 	}
+	if len(file.GPU.Samples) > 0 {
+		if err := writable(File{GPU: file.GPU}); err != nil {
+			drop("GPU 计数器", err)
+		} else {
+			out.GPU = file.GPU
+		}
+	}
 	if len(file.Logs.Entries) > 0 {
 		out.Logs = LogTrack{Dropped: file.Logs.Dropped}
 		previous, remaining := int64(0), MaxLogTextBytes

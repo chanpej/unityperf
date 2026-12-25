@@ -16,7 +16,6 @@ it('uses the viewport to fetch screenshots and selects the associated frame', as
   await waitFor(() => expect(fetchStrip).toHaveBeenCalledWith(10, 10, 12));
   fireEvent.click(thumbnail);
   expect(onSelect).toHaveBeenCalledWith(12);
-  fireEvent.click(screen.getByRole('button', { name: '预览选中帧' }));
   expect(screen.getByAltText('选中帧附近的手机画面')).toHaveAttribute('src', 'data:image/jpeg;base64,aW1hZ2U=');
   expect(screen.getByRole('button', { name: '放大选中帧画面' })).toHaveAttribute('title', expect.stringContaining('估算偏移 +42 ms'));
 });
@@ -93,9 +92,49 @@ it('录制没有截图时不占用空间，即使上次选择了显示', async (
   expect(container.querySelector('.screen-filmstrip-row')).toBeNull();
 });
 
-it('选中帧大图停靠显示，可放大并用 Esc 关闭', async () => {
-  localStorage.setItem('upa.screens.preview', '1');
+it('点缩略图显示大图，再点同一张收起，点另一张则切换', async () => {
+  const other = { ...shot, id: '2', frame: 7, image: 'b3RoZXI=' };
+  const onSelect = vi.fn();
+  const props = { ...stripProps, onSelect, fetchStrip: vi.fn(async (_: number, __: number, selected: number) => ({ ...recorded, thumbnails: [shot, other], selected: selected === 7 ? other : shot })) };
+  const view = render(<ScreenFilmstrip {...props} />);
+  const first = await screen.findByRole('button', { name: '跳到采集帧 4' });
+  const large = () => screen.queryByAltText('选中帧附近的手机画面');
+  expect(large()).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /大图/ })).toBeNull();
+  fireEvent.click(first);
+  expect(first).toHaveAttribute('aria-pressed', 'true');
+  expect(large()).toHaveAttribute('src', expect.stringContaining('aW1hZ2U='));
+  fireEvent.click(screen.getByRole('button', { name: '跳到采集帧 8' }));
+  expect(onSelect).toHaveBeenLastCalledWith(7);
+  view.rerender(<ScreenFilmstrip {...props} selected={7} />);
+  // 新的选中帧还没取回时，先用缩略图，不闪空。
+  expect(large()).toHaveAttribute('src', expect.stringContaining('b3RoZXI='));
+  fireEvent.click(screen.getByRole('button', { name: '跳到采集帧 8' }));
+  expect(large()).toBeNull();
+  expect(onSelect).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('button', { name: '跳到采集帧 8' })).toHaveClass('is-selected');
+});
+
+it('存档带截图时总是默认显示，实时录制时关过也不影响', async () => {
+  localStorage.setItem('upa.screens.open', '0');
+  const live = render(<ScreenFilmstrip {...stripProps} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '画面轨道' })).toHaveAttribute('aria-expanded', 'false'));
+  live.unmount();
+  const replay = render(<ScreenFilmstrip {...stripProps} replay />);
+  await screen.findByRole('button', { name: '跳到采集帧 4' });
+  // 看存档时关闭只影响这一份，不改实时录制的设置。
+  localStorage.setItem('upa.screens.open', '1');
+  fireEvent.click(screen.getByRole('button', { name: '画面轨道' }));
+  expect(screen.queryByRole('button', { name: '跳到采集帧 4' })).toBeNull();
+  expect(localStorage.getItem('upa.screens.open')).toBe('1');
+  replay.unmount();
+  render(<ScreenFilmstrip {...stripProps} replay />);
+  await screen.findByRole('button', { name: '跳到采集帧 4' });
+});
+
+it('大图可继续放大并用 Esc 关闭', async () => {
   render(<ScreenFilmstrip {...stripProps} />);
+  fireEvent.click(await screen.findByRole('button', { name: '跳到采集帧 4' }));
   fireEvent.click(await screen.findByRole('button', { name: '放大选中帧画面' }));
   expect(screen.getByRole('dialog', { name: '选中帧画面' })).toHaveTextContent('第 4 帧');
   fireEvent.keyDown(window, { key: 'Escape' });

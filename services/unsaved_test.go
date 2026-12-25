@@ -22,7 +22,7 @@ func TestUnsavedFollowsRecordingAndExports(t *testing.T) {
 		p.session.AppendFrame(profileframe.New(protocol.FrameData{FrameIndex: p.session.Total() + 1}, nil))
 	}
 	path := filepath.Join(t.TempDir(), "a.upac")
-	all := ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, Logs: true}
+	all := ExportSelection{Frames: true, Screens: true, Snapshots: true, PSS: true, Energy: true, GPU: true, Logs: true}
 
 	expect(false, "new session")
 	record()

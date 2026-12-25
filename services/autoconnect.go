@@ -89,6 +89,7 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 		return errors.New("已有连接或正在等待连接，请先断开")
 	}
 	p.resetEnergyLocked()
+	p.resetGPUCountersLocked()
 	p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 	p.session.ClearAll()
 	p.captureGeneration++
@@ -107,6 +108,7 @@ func (p *PerfService) startAutoconnect(listener net.Listener) error {
 	p.reconnecting = true
 	p.recording = true
 	p.startEnergyLocked()
+	p.startGPUCountersLocked()
 	p.captureRaw = true
 	p.rawGap = false
 	p.incoming = unityprofiler.ServeAutoconnect(listener, p.handleAutoconnect, p.trustedConnectPhone)

@@ -6,9 +6,9 @@ import { AppDialog } from './AppDialog';
 type Track = keyof ExportSelection;
 type NameKey = Track | 'combined';
 type Edits = Partial<Record<NameKey, string>>;
-const labels = { frames: '性能帧', snapshots: '内存快照', pss: '安卓 PSS', energy: '功耗', screens: '游戏截图', logs: 'Unity 日志' };
+const labels = { frames: '性能帧', snapshots: '内存快照', pss: '安卓 PSS', energy: '功耗', gpu: 'GPU 硬件计数器', screens: '游戏截图', logs: 'Unity 日志' };
 const tracks = Object.keys(labels) as Track[];
-const names = { snapshots: '内存', energy: '功耗', frames: '性能帧', pss: 'PSS', screens: '截图', logs: 'Unity日志' };
+const names = { snapshots: '内存', energy: '功耗', gpu: 'GPU硬件', frames: '性能帧', pss: 'PSS', screens: '截图', logs: 'Unity日志' };
 const modeKey = 'unityperf.export.mode';
 
 export interface ExportPlan {
@@ -81,6 +81,7 @@ export function ExportDataDialog({ info, onSave, onClose }: {
     snapshots: `${info.snapshots} 份`,
     pss: `${info.pss} 次`,
     energy: energyLength(info.energyMs, info.energySamples),
+    gpu: energyLength(info.gpuMs, info.gpuSamples),
     screens: `${info.screens || info.thumbnails} 张`,
     logs: `${info.logCount.toLocaleString()} 条`,
   };
@@ -116,6 +117,7 @@ export function ExportDataDialog({ info, onSave, onClose }: {
     </div>
     {plan.selection.screens && info.thumbnails > 0 && (choices.snapshots || choices.pss) &&
       <small className="upac-note">内存缩略图随对应的快照或 PSS 保存。</small>}
+    {choices.gpu && <small className="upac-note">含 GPU 硬件计数器的 UPAC 需要新版工具打开。</small>}
     {choices.logs && <small className="upac-note">
       {info.logsDropped > 0 && <>超出日志容量，{info.logsDropped} 条未保留。</>}
       日志可能包含历史记录和敏感信息。分享前请核对，含日志的 UPAC 需要新版工具打开。

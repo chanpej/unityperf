@@ -56,7 +56,7 @@ func (e *Engine) Execute(req Request) (result Result) {
 	// Reading status or waiting must not block pause/disconnect, even while a
 	// slow snapshot or frame is being transferred.
 	switch c.Name {
-	case "status", "schema", "memory-progress", "gpu-status", "wait", "energy-status", "disconnect":
+	case "status", "schema", "memory-progress", "gpu-status", "wait", "energy-status", "gpu-counters-status", "disconnect":
 	default:
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -357,6 +357,25 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 		return v, nil
 	case "energy":
 		return p.EnergyHistoryWindow(offset, limit, int64(a.num("position", -1))), nil
+	case "gpu-counters-start", "gpu-counters-stop":
+		if err := p.SetGPUCounterCapture(name == "gpu-counters-start", a.str("serial"), a.str("preset")); err != nil {
+			return nil, err
+		}
+		fallthrough
+	case "gpu-counters-status":
+		return p.GPUCounterWindow(0, 0, -1, nil), nil
+	case "gpu-counters":
+		var metrics []string
+		for v := range strings.SplitSeq(a.str("metrics"), ",") {
+			if v = strings.TrimSpace(v); v != "" {
+				metrics = append(metrics, v)
+			}
+		}
+		view := p.GPUCounterWindow(offset, limit, int64(a.num("position", -1)), metrics)
+		if len(metrics) == 0 {
+			view = p.GPUCounterWindow(offset, limit, int64(a.num("position", -1)), view.Metrics)
+		}
+		return view, nil
 	case "player-logs":
 		rows := p.PlayerLogs(int64(a.num("after", 0)))
 		if n := a.num("limit", 0); n > 0 && n < len(rows) {
@@ -539,7 +558,7 @@ func saveUPAC(p *services.PerfService, path, include string, split bool) (any, e
 	}
 	var tracks services.ExportSelection
 	if include == "" {
-		include = "frames,screens,snapshots,pss,energy,logs"
+		include = "frames,screens,snapshots,pss,energy,gpu,logs"
 	}
 	for _, v := range strings.Split(include, ",") {
 		switch strings.TrimSpace(v) {
@@ -553,6 +572,8 @@ func saveUPAC(p *services.PerfService, path, include string, split bool) (any, e
 			tracks.PSS = true
 		case "energy":
 			tracks.Energy = true
+		case "gpu":
+			tracks.GPU = true
 		case "logs":
 			tracks.Logs = true
 		default:
