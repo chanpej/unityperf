@@ -64,12 +64,15 @@ Windows 原生构建同时产出 `bin/unityperf.exe` 和 `bin/unityperf-cli.exe`
 - 暂停时冻结录制和能耗，重连保留暂停状态。清空后在原连接继续采集，或暂停期间收到数据再续录时，使用 UPAC 保存已记录的帧、调用树与可用时间线。导出 Unity `.data` 需要连续原始流，建议新建一次连接后录制。
 - 含能耗且未含日志的存档使用 UPAC v5，随附离线工具可读取。单独采集的内存缩略图可在导出时取消勾选。USB 和 Wi-Fi 同时连接同一手机时按硬件序列号合并显示。
 - Deep Profile 需要 Unity 2022 Development Build 开启 Deep Profiling Support，未报告支持的 Player 会禁用开关。分配调用栈可以独立开关。
+
+## v0.2.11
+
+- 多轨新增「GPU 硬件」轨道，采集骁龙（Adreno）手机的 GPU 计数器，例如利用率、频率、着色器和纹理停顿、读写带宽。曲线与 Unity 帧对齐，随 UPAC 保存和回放。目前只用模拟数据验证过完整流程，骁龙真机上的效果尚待确认。
+- 采集 GPU 计数器不需要 Root 和额外安装，停止后自动清理手机上的临时文件。读数属于整台手机，每 0.2 秒一个点，不能精确对应单帧。模拟器和非高通手机不支持，也不能与桌面版 Snapdragon Profiler 同时采集。
+- 含 GPU 计数器的存档使用 UPAC v7，需要 v0.2.11 或更新版本打开。导出时不勾选它，则沿用原来的格式。
 - 点画面轨道的缩略图显示大图，再点同一张收起，不再需要单独的开关。带截图的存档打开后总是默认显示画面轨道。
-- 多轨新增「GPU 硬件」轨道，用高通 Snapdragon Profiler CLI 采集骁龙（Adreno）真机的 GPU 计数器，例如利用率、频率、着色器和纹理停顿、读写带宽。曲线与 Unity 帧对齐，随 UPAC 保存和回放。
-  - 内置高通原版 `sdpcli` 2026.8（[来源](https://softwarecenter.qualcomm.com/catalog/item/SnapdragonProfilerCLIAndroid)，未修改），版权和许可归高通所有。
-  - 不需要 Root。采集时临时推送到手机，停止后自动删除。模拟器和非高通手机不支持，也不能与桌面版 Snapdragon Profiler 同时采集。
-  - 读数属于整台手机，每 0.2 秒一个点，按数据到达电脑的时间对齐，不能精确对应单帧。
-  - 含这条轨道的存档使用 UPAC v7，需要本版本或更新版本打开；导出时不勾选它，则沿用原来的格式。
+
+GPU 计数器使用内置的高通原版 `sdpcli` 2026.8（[来源](https://softwarecenter.qualcomm.com/catalog/item/SnapdragonProfilerCLIAndroid)，未修改），版权和许可归高通所有。
 
 ## v0.2.10
 
