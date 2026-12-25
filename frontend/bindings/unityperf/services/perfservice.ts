@@ -74,6 +74,13 @@ export function BrowseAndroidLogs(serial: string, source: string, location: stri
     return $Call.ByID(1335788294, serial, source, location);
 }
 
+/**
+ * CancelUpdate stops a running download. The installed program is unchanged.
+ */
+export function CancelUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(3897772863);
+}
+
 export function CaptureAndroidMemory(): $CancellablePromise<$models.MemorySample> {
     return $Call.ByID(2685606686);
 }
@@ -90,8 +97,11 @@ export function CaptureUnityMemory(): $CancellablePromise<$models.MemorySample> 
     return $Call.ByID(2895864212);
 }
 
-export function CheckForUpdate(): $CancellablePromise<string> {
-    return $Call.ByID(962810706);
+/**
+ * CheckUpdate compares versions without changing anything.
+ */
+export function CheckUpdate(): $CancellablePromise<$models.UpdateInfo> {
+    return $Call.ByID(3208623101);
 }
 
 export function Clear(): $CancellablePromise<void> {
@@ -325,6 +335,14 @@ export function ImportCapture(path: string): $CancellablePromise<number> {
  */
 export function InspectGPUTarget(serial: string, packageID: string): $CancellablePromise<$models.GPUTarget> {
     return $Call.ByID(1532667015, serial, packageID);
+}
+
+/**
+ * InstallUpdate downloads the latest version, verifies it and replaces the
+ * program on disk. The running process is not affected.
+ */
+export function InstallUpdate(): $CancellablePromise<$models.UpdateInfo> {
+    return $Call.ByID(4078558942);
 }
 
 export function Latest(n: number): $CancellablePromise<protocol$0.FrameData[] | null> {

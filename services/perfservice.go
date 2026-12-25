@@ -129,6 +129,7 @@ type PerfService struct {
 	captureGeneration uint64
 	exportSessionID   string
 	savedData         recordedData
+	updateCancel      context.CancelFunc
 	spoolDir          string // Empty means the system's temporary folder.
 	rescueDir         string // Empty means the user's documents.
 	chipMu            sync.Mutex

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Copy } from 'lucide-react';
 import type { CpuThreadSamples, CpuTimelineFrame, FrameData, FrameRange, SampleNode } from '../types';
+import { copyText } from '../lib/clipboard';
 import { formatMs } from '../lib/format';
 import {
+  barChain,
+  barText,
   BAR_H,
   BAR_GAP,
   MIN_SPAN_MS,
@@ -23,6 +27,7 @@ import {
   threadHeight,
   THREAD_GAP,
   timeTicks,
+  tipStyle,
   type TimelineBar,
   type TimeWindow,
   wheelZoomFactor,
@@ -55,6 +60,8 @@ const PLOT_BG = '#ffffff';
 const THREAD_BG = '#f4f6f9';
 const EMPTY_CONTEXT: CpuTimelineFrame[] = [];
 const labelStyleKey = 'upa.cpuTimeline.labelStyle';
+/** 单行提示框的高度。 */
+const TIP_H = 30;
 type LabelStyle = 'split' | 'unity';
 
 function readLabelStyle(): LabelStyle {
@@ -105,6 +112,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
   const [visibleDepths, setVisibleDepths] = useState<Record<string, number>>({});
   const [pointer, setPointer] = useState<{ clientX: number; clientY: number } | null>(null);
   const [panning, setPanning] = useState(false);
+  const [plotHeight, setPlotHeight] = useState(0);
   const resize = useRef<{ thread: string; startY: number; depth: number } | null>(null);
   const rangeDrag = useRef<{ pointerId: number; startX: number; startWin: TimeWindow } | null>(null);
   const drag = useRef<{
@@ -183,6 +191,15 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     if (!loadingContext && !pendingNeighbor.current && desiredPan.current) pagePan(desiredPan.current);
   }, [loadingContext, pagePan]);
 
+  const [copied, setCopied] = useState<{ id: string; text: string } | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const copySample = async (bar: TimelineBar) => {
+    const text = await copyText(barText(bar)) ? '已复制' : '复制失败';
+    setCopied({ id: bar.id, text });
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(null), 2000);
+  };
   const selectedBar = useMemo(() => {
     if (!selected) return null;
     for (const th of current.threads) {
@@ -345,7 +362,10 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    const ro = new ResizeObserver(draw);
+    const ro = new ResizeObserver(() => {
+      draw();
+      setPlotHeight(wrap.clientHeight);
+    });
     ro.observe(wrap);
     return () => ro.disconnect();
   }, [draw]);
@@ -379,12 +399,9 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     if (y < 0 || y >= wrap.clientHeight) return null;
     const bar = pick(pointer.clientX, pointer.clientY);
     if (!bar || bar.id === selected) return null;
-    const width = Math.min(280, wrap.clientWidth);
     return {
       bar,
-      width,
-      left: Math.max(0, Math.min(x + 12, wrap.clientWidth - width)),
-      top: wrap.scrollTop + (y + 40 <= wrap.clientHeight ? y + 12 : Math.max(0, y - 36)),
+      style: tipStyle(x + 12, wrap.scrollTop + (y + 40 <= wrap.clientHeight ? y + 12 : Math.max(0, y - 36)), wrap.clientWidth),
     };
   })();
 
@@ -395,15 +412,22 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     if (!lane || selectedBar.depth > lane.thread.maxDepth) return null;
     const bounds = projectSample(selectedBar, plotW(), win);
     if (!bounds) return null;
-    const width = Math.min(280, wrap.clientWidth);
     const y = barY(lane.top, selectedBar.depth);
     const below = y + BAR_H + 4;
-    return {
-      width,
-      left: Math.max(0, Math.min(THREAD_LABEL_W + bounds.left, wrap.clientWidth - width)),
-      top: below + 26 <= laneControls[laneControls.length - 1].bottom ? below : Math.max(0, y - 28),
-    };
+    const bottom = Math.max(plotHeight, laneControls[laneControls.length - 1].bottom);
+    const top = below + TIP_H <= bottom ? below : Math.max(0, y - TIP_H - 2);
+    return { style: tipStyle(THREAD_LABEL_W + bounds.left, top, wrap.clientWidth), from: Math.min(y, top), to: Math.max(y + BAR_H, top + TIP_H) };
   })();
+  // 选中后下方出现详情，时间线会变矮。滚动到选中的采样和提示框都看得见的位置。
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const target = pinnedRef.current;
+    if (!wrap || !target || !plotHeight) return;
+    if (target.to > wrap.scrollTop + plotHeight) wrap.scrollTop = target.to - plotHeight;
+    if (target.from < wrap.scrollTop) wrap.scrollTop = target.from;
+  }, [selected, plotHeight]);
 
   const neighborAt = (clientX: number) => {
     const wrap = wrapRef.current;
@@ -489,6 +513,14 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         tabIndex={0}
         onKeyDown={(event) => {
           const key = event.key.toLowerCase();
+          if (event.ctrlKey || event.metaKey) {
+            // 用户自己选中了一段文字时，交给系统只复制那一段。
+            if (key === 'c' && selectedBar && !window.getSelection()?.toString()) {
+              event.preventDefault();
+              void copySample(selectedBar);
+            }
+            return;
+          }
           if (key !== 'a' && key !== 'f') return;
           event.preventDefault();
           event.stopPropagation();
@@ -619,7 +651,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         ))}
         {pinned && selectedBar && (
           <div className="cpu-timeline-tip" data-testid="cpu-timeline-pinned-tip"
-            style={{ left: pinned.left, top: pinned.top, maxWidth: pinned.width }}>
+            style={pinned.style}>
             <strong>{selectedBar.name}</strong>
             <span className="mono">{formatMs(selectedBar.durationMs)}</span>
           </div>
@@ -629,7 +661,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
             className="cpu-timeline-tip"
             data-testid="cpu-timeline-tip"
             role="tooltip"
-            style={{ left: hover.left, top: hover.top, maxWidth: hover.width }}
+            style={hover.style}
           >
             <strong>{hover.bar.name}</strong>
             <span className="mono">{formatMs(hover.bar.durationMs)}</span>
@@ -678,9 +710,12 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
             <span className="mono dim">{formatMs(selectedBar.durationMs)}</span>
             <span className="mono dim">{formatMs(selectedBar.startMs)}–{formatMs(barEnd(selectedBar))}</span>
             {selectedBar.selfMs !== undefined && <span className="mono dim">自身 {formatMs(selectedBar.selfMs)} · {selectedBar.calls} 次</span>}
+            <button type="button" className="btn ghost cpu-timeline-copy" title="复制名称、耗时、调用链和调用栈（Ctrl+C）" onClick={() => void copySample(selectedBar)}>
+              <Copy size={12} aria-hidden /><span role="status">{copied?.id === selectedBar.id ? copied.text : '复制'}</span>
+            </button>
           </div>
           <section className="cpu-sample-stack" aria-label="采样调用栈">
-            <code title={selectedBar.path}>{selectedBar.samplePath?.join(' › ') ?? selectedBar.path}</code>
+            <code title={selectedBar.path}>{barChain(selectedBar)}</code>
             {selectedBar.callstack?.length ? (
               <pre>{selectedBar.callstack.join('\n')}</pre>
             ) : <small className="dim">该采样没有上报符号调用栈</small>}
@@ -689,7 +724,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
       )}
       <div className="cpu-timeline-status" data-testid="cpu-timeline-footer">
         <span className="dim">{layout.threads.length > 0
-          ? '左键选中采样或切换灰色帧 · 中键拖拽平移 · 滚轮缩放 · 双击放大 · A 适应整帧 · F 聚焦采样'
+          ? '左键选中采样或切换灰色帧 · 中键拖拽平移 · 滚轮缩放 · 双击放大 · A 适应整帧 · F 聚焦采样 · Ctrl+C 复制'
           : '此帧暂无带时间戳的 CPU 采样'}</span>
         <label className="cpu-timeline-style-control">
           文字样式

@@ -1,3 +1,4 @@
+import { formatMs } from './format';
 import type { CpuThreadSamples, CpuTimelineFrame, FrameData, SampleNode } from '../types';
 import { categoryColor } from './hierarchy';
 
@@ -29,6 +30,31 @@ export interface TimelineBar {
   depth: number;
   thread: string;
   ghost?: boolean;
+}
+
+/**
+ * 提示框按内容取宽，完整显示名称。左边缘放在 left，右侧放不下时整体左移，
+ * 只有内容比 available 还宽才换行。transform 中的 100% 是提示框自身宽度。
+ */
+export const tipStyle = (left: number, top: number, available: number) => ({
+  left,
+  top,
+  maxWidth: available,
+  transform: `translateX(min(0px, calc(${available - left}px - 100%)))`,
+});
+
+/** 选中采样的调用链，从根到自身。 */
+export const barChain = (bar: TimelineBar) => bar.samplePath?.join(' › ') ?? bar.path;
+
+/** 复制用的完整文本：名称、耗时、调用链，以及上报过的符号调用栈。 */
+export function barText(bar: TimelineBar): string {
+  const self = bar.selfMs === undefined ? '' : `（自身 ${formatMs(bar.selfMs)}，${bar.calls ?? 1} 次）`;
+  return [
+    `采样：${bar.name}`,
+    `耗时：${formatMs(bar.durationMs)}${self}`,
+    `调用链：${barChain(bar)}`,
+    ...(bar.callstack?.length ? ['调用栈：', ...bar.callstack] : []),
+  ].join('\n');
 }
 
 export interface TimelineThread {

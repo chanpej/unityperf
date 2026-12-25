@@ -15,6 +15,7 @@ declare module "@wailsio/runtime" {
             "perf:export-progress": services$0.ExportProgressEvent;
             "perf:import-progress": services$0.ImportProgressEvent;
             "perf:tick": services$0.TickEvent;
+            "perf:update-progress": services$0.UpdateProgressEvent;
         }
     }
 }

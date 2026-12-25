@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ProgressPopup, type UpdateProgress } from './ProgressPopup';
-
 export type MenuId = 'file' | 'view';
 
 interface Props {
@@ -12,15 +10,14 @@ interface Props {
   saving?: boolean;
   onClear: () => void;
   onFrames: () => void;
-  checkUpdate?: () => Promise<string>;
+  onCheckUpdate?: () => void;
 }
 
 /** 主菜单栏：侧边栏功能迁入，主界面始终保持采集视图。 */
 export function MenuBar({
-  onImport, onExport, onExportUnityData, unityDataAvailable = true, saving, onClear, onFrames, checkUpdate,
+  onImport, onExport, onExportUnityData, unityDataAvailable = true, saving, onClear, onFrames, onCheckUpdate,
 }: Props) {
   const [open, setOpen] = useState<MenuId | null>(null);
-  const [update, setUpdate] = useState<UpdateProgress>();
   const rootRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -51,7 +48,7 @@ export function MenuBar({
   };
 
   return (
-    <><nav className="menubar" ref={rootRef} role="menubar" aria-label="主菜单" data-testid="menubar">
+    <nav className="menubar" ref={rootRef} role="menubar" aria-label="主菜单" data-testid="menubar">
       <div className="menubar-item">
         <button
           type="button"
@@ -106,13 +103,7 @@ export function MenuBar({
           </div>
         )}
       </div>
-      {checkUpdate && <button type="button" role="menuitem" className="menubar-btn" disabled={update?.state === 'checking'} onMouseEnter={() => setOpen(null)} onClick={async () => {
-        setOpen(null); setUpdate({ state: 'checking' });
-        try { setUpdate({ state: 'success', message: await checkUpdate() }); }
-        catch (error) { setUpdate({ state: 'error', message: String(error) }); }
-
-      }}>检查更新</button>}
-
-    </nav>{update && <ProgressPopup progress={null} update={update} onClose={() => setUpdate(undefined)} />}</>
+      {onCheckUpdate && <button type="button" role="menuitem" className="menubar-btn" onMouseEnter={() => setOpen(null)} onClick={() => run(onCheckUpdate)}>检查更新</button>}
+    </nav>
   );
 }

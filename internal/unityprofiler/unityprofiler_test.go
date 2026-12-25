@@ -1323,14 +1323,14 @@ func TestSessionDeepProfileAndCallStacks(t *testing.T) {
 		h := last
 		mu.Unlock()
 		if hierarchyHas(h, "PlayerController.Update") && hierarchyHas(h, "GC.Alloc") {
-			if alloc := findSample(h, "GC.Alloc"); alloc == nil || len(alloc.Callstack) == 0 {
-				t.Fatal("GC.Alloc 应带调用栈")
+			// 两个开关分两条消息下发，中间的帧可能还没有调用栈。
+			if alloc := findSample(h, "GC.Alloc"); alloc != nil && len(alloc.Callstack) > 0 {
+				return
 			}
-			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("超时未收到 Deep Profile / Call Stacks 采样")
+	t.Fatal("超时未收到带调用栈的 Deep Profile 采样")
 }
 
 func TestIsLostConnection(t *testing.T) {

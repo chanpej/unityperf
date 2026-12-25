@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FrameRange, HeavyProfile, HeavySample } from '../types';
 import { formatMs } from '../lib/format';
 import { categoryColor } from '../lib/hierarchy';
-import { wheelZoomFactor } from '../lib/cpuTimeline';
+import { tipStyle, wheelZoomFactor } from '../lib/cpuTimeline';
 
 interface Props {
   range: FrameRange;
@@ -168,12 +168,11 @@ function FlameGraph({ roots }: { roots: HeavySample[] }) {
   const pickHover = pointer && pick(pointer.x, pointer.y);
   const plotBounds = scroller.current?.getBoundingClientRect();
   const canvasBounds = canvas.current?.getBoundingClientRect();
-  const tipWidth = Math.min(320, scroller.current?.clientWidth || plotBounds?.width || 0);
-  const anchorTip = (x: number, below: number, above: number) => ({
-    left: Math.max(0, Math.min(x, (scroller.current?.clientWidth || plotBounds?.width || 0) - tipWidth)),
-    top: below + 28 <= (scroller.current?.clientHeight || plotBounds?.height || 0) || above < 0 ? below : above,
-    maxWidth: tipWidth,
-  });
+  const anchorTip = (x: number, below: number, above: number) => tipStyle(
+    Math.max(0, x),
+    below + 28 <= (scroller.current?.clientHeight || plotBounds?.height || 0) || above < 0 ? below : above,
+    scroller.current?.clientWidth || plotBounds?.width || 0,
+  );
   const hoverTip = pickHover && pickHover !== selected && pointer && plotBounds
     ? anchorTip(pointer.x - plotBounds.left + 12, pointer.y - plotBounds.top + 12, pointer.y - plotBounds.top - 34) : null;
   const selectedRow = selected ? (selected.depth - top) * rowHeight - scrollTop : -rowHeight;

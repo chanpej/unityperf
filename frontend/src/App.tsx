@@ -19,6 +19,7 @@ import { MenuBar } from './components/MenuBar';
 import { AppDialog } from './components/AppDialog';
 import { ErrorPopup } from './components/ErrorPopup';
 import { UnsavedDialog } from './components/UnsavedDialog';
+import { UpdateWindow } from './components/UpdateWindow';
 import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
 import { ConnectPage } from './components/ConnectPage';
 import { DeviceInfo } from './components/DeviceInfo';
@@ -56,6 +57,7 @@ import { loadListening, readSetting, saveListening, writeSetting } from './lib/c
 function App() {
   const started = useRef(false);
   const [framesOpen, setFramesOpen] = useState(false);
+  const [updateRequest, setUpdateRequest] = useState(0);
   const [status, setStatus] = useState<Status>(emptyStatus);
   const [loadRevision, setLoadRevision] = useState(0);
   const [frameFocus, setFrameFocus] = useState<FrameFocus>();
@@ -368,7 +370,7 @@ function App() {
       {exportOptions && <ExportDataDialog info={exportOptions} onClose={() => setExportOptions(null)} onSave={plan => saveRecording(false,plan)} />}
       <TitleBar controls={windowControls} title="UnityPerf">
         <div className="title-menu">
-      <MenuBar checkUpdate={api.checkUpdate}
+      <MenuBar onCheckUpdate={() => setUpdateRequest(v => v+1)}
         onImport={onImport}
         onExport={() => saveRecording(false)}
         onExportUnityData={() => saveRecording(true)}
@@ -515,6 +517,7 @@ function App() {
           }}>开始新录制</button>
         </div>
       </AppDialog>
+      <UpdateWindow api={api.update} request={updateRequest} unsaved={status.unsaved === true} />
       <UnsavedDialog open={pendingConnect !== null} onClose={() => setPendingConnect(null)}
         onSave={() => { setPendingConnect(null); saveRecording(false); }}
         onDiscard={() => { setPendingConnect(null); pendingConnect?.run(); }} />

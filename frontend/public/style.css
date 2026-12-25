@@ -913,11 +913,13 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0;
+  overflow-y: auto;
 }
 .cpu-timeline-plot {
   position: relative;
   flex: 1;
-  min-height: 0;
+  /* 面板较矮时由外层滚动，时间线至少留出几行和提示框的位置。 */
+  min-height: 112px;
   overflow: auto;
   background: #0c0f14;
 }
@@ -956,12 +958,13 @@ body {
   align-items: baseline;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
 }
+.cpu-timeline-tip { width: max-content; }
 .cpu-timeline-tip strong {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
+.cpu-timeline-tip .mono { flex: none; white-space: nowrap; }
 .cpu-timeline-status {
   flex-shrink: 0;
   display: flex;
@@ -976,8 +979,8 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 42%;
 }
+.cpu-timeline-status > .mono { flex: none; }
 .cpu-timeline-style-control {
   display: flex;
   align-items: center;
@@ -1010,6 +1013,8 @@ body {
   border-top: 1px solid var(--border);
   font-size: 11px;
 }
+/* 界面默认禁止选中文字，这里要能选中一部分复制。 */
+.cpu-sample-stack, .cpu-timeline-status-name { user-select: text; cursor: text; }
 .cpu-sample-stack code, .cpu-sample-stack small { display: block; }
 .cpu-sample-stack pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .screen-filmstrip { flex-shrink: 0; position: relative; border-bottom: 1px solid var(--border); }

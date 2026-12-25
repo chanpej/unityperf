@@ -28,6 +28,7 @@ export type {
     MemorySample,
     PhoneInfo,
     PhoneInventory,
+    ReleaseNotes,
     RenderDocAction,
     RenderDocCapture,
     RenderDocEvent,
@@ -45,5 +46,7 @@ export type {
     TickEvent,
     UPACExportInfo,
     UPACExportResult,
+    UpdateInfo,
+    UpdateProgressEvent,
     WirelessLink
 } from "./models.js";

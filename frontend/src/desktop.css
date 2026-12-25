@@ -249,6 +249,7 @@ h1,h2,p{margin:0}
 ::-webkit-scrollbar-thumb:hover{background:#a9b1bd}
 /* 旧样式表把 Timeline 底栏下拉框写死为 22px，叠加浅色主题统一的上下内边距后文字被裁切；按钮与下拉框统一为紧凑高度 */
 .cpu-timeline-label-style{height:26px;padding:0 8px;border-radius:7px;font-size:12px}
+.cpu-timeline-status .cpu-timeline-copy{flex:none;gap:4px;min-height:18px;height:18px;padding:0 7px;border-radius:6px;font-size:11.5px;line-height:1}
 .cpu-timeline-fit{min-height:26px;height:26px;padding:0 10px;border-radius:7px;font-size:12px}
 .overview-retry{margin:50px auto;text-align:center;display:grid;place-items:center;gap:15px}
 .memory-page .memory-library {flex:1;height:auto}

@@ -20,6 +20,7 @@ func init() {
 	application.RegisterEvent[services.TickEvent](services.TickEventName)
 	application.RegisterEvent[services.ImportProgressEvent](services.ImportProgressEventName)
 	application.RegisterEvent[services.ExportProgressEvent](services.ExportProgressEventName)
+	application.RegisterEvent[services.UpdateProgressEvent](services.UpdateProgressEventName)
 }
 
 func main() {

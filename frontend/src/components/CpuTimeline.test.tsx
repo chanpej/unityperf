@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CpuTimeline } from './CpuTimeline';
 import { emptyFrame } from '../lib/frame';
 import type { SampleNode } from '../types';
@@ -274,6 +274,46 @@ describe('CpuTimeline', () => {
     fireEvent.pointerUp(plot, { clientX: x, clientY: RULER_H - 1, button: 0, pointerId: 1 });
     expect(screen.queryByTestId('cpu-timeline-pinned-tip')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '采样调用栈' })).not.toBeInTheDocument();
+  });
+
+  it('选中采样的提示框按名称取宽，不限制为固定宽度', () => {
+    const name = 'Game.Battle.SkillSystem.BuffController.UpdateAllActiveBuffsOnEveryFrame() [Invoke]';
+    render(<CpuTimeline frame={frame} hierarchy={[{ ...tree[0], children: [{ ...tree[0].children![0], name }] }]} />);
+    const plot = screen.getByTestId('cpu-timeline-plot');
+    mockPlot(plot);
+    const at = { clientX: THREAD_LABEL_W + xFromMs(2.4, 400 - THREAD_LABEL_W, fitWindow(10)), clientY: RULER_H + 4 + BAR_H + 2, button: 0, pointerId: 1 };
+    fireEvent.pointerDown(plot, at);
+    fireEvent.pointerUp(plot, at);
+    const tip = screen.getByTestId('cpu-timeline-pinned-tip');
+    expect(tip).toHaveTextContent(name);
+    expect(tip.style.maxWidth).toBe('400px');
+  });
+
+  it('可以用按钮或 Ctrl+C 复制选中采样的调用链和调用栈', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    render(<CpuTimeline frame={frame} hierarchy={tree} />);
+    const plot = screen.getByTestId('cpu-timeline-plot');
+    mockPlot(plot);
+    fireEvent.keyDown(plot, { key: 'c', ctrlKey: true });
+    expect(writeText).not.toHaveBeenCalled();
+    const at = { clientX: THREAD_LABEL_W + xFromMs(2.4, 400 - THREAD_LABEL_W, fitWindow(10)), clientY: RULER_H + 4 + BAR_H + 2, button: 0, pointerId: 1 };
+    fireEvent.pointerDown(plot, at);
+    fireEvent.pointerUp(plot, at);
+    const text = '采样：BehaviourUpdate\n耗时：3.00ms（自身 3.00ms，1 次）\n调用链：Main Thread › BehaviourUpdate\n调用栈：\nPlayerController.Update()\nGameLoop.Tick()';
+    fireEvent.click(screen.getByRole('button', { name: '复制' }));
+    await screen.findByText('已复制');
+    expect(writeText).toHaveBeenLastCalledWith(text);
+    fireEvent.keyDown(plot, { key: 'c', ctrlKey: true });
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(writeText).toHaveBeenLastCalledWith(text);
+    // 选中了部分文字时不接管。
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'PlayerController' } as Selection);
+    expect(fireEvent.keyDown(plot, { key: 'c', ctrlKey: true })).toBe(true);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    selection.mockRestore();
+    // Ctrl+A、Ctrl+F 不再误触发适应整帧和聚焦。
+    expect(fireEvent.keyDown(plot, { key: 'a', ctrlKey: true })).toBe(true);
   });
 
   it('滚轮缩小可见窗口，适应按钮恢复整帧', () => {

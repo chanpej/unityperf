@@ -189,6 +189,14 @@ export interface PhoneInventory {
     "wireless": WirelessLink[] | null;
 }
 
+/**
+ * ReleaseNotes lists what one version changed.
+ */
+export interface ReleaseNotes {
+    "version": string;
+    "items": string[] | null;
+}
+
 export interface RenderDocAction {
     "eventId": number;
     "depth": number;
@@ -415,6 +423,27 @@ export interface UPACExportResult {
      * Warnings lists data that is missing and files saved somewhere else.
      */
     "warnings": string[] | null;
+}
+
+export interface UpdateInfo {
+    "state": string;
+    "current": string;
+    "latest": string;
+
+    /**
+     * 0 if unknown.
+     */
+    "size": number;
+    "notes": ReleaseNotes[] | null;
+}
+
+export interface UpdateProgressEvent {
+    "received": number;
+
+    /**
+     * 0 if unknown.
+     */
+    "total": number;
 }
 
 export interface WirelessLink {

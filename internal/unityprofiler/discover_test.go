@@ -20,17 +20,20 @@ func TestDiscoverFindsAnnouncedPlayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer player.Stop()
-	found, err := Discover(t.Context(), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, info := range found {
-		if info.Port == port {
-			if info.IP != local || !info.SupportsProfile() {
-				t.Fatalf("%+v, want the sender address %s", info, local)
+	// Multicast may be dropped on a busy machine. The app searches repeatedly too.
+	for range 5 {
+		found, err := Discover(t.Context(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, info := range found {
+			if info.Port == port {
+				if info.IP != local || !info.SupportsProfile() {
+					t.Fatalf("%+v, want the sender address %s", info, local)
+				}
+				return
 			}
-			return
 		}
 	}
-	t.Fatalf("player on port %d was not found in %+v", port, found)
+	t.Fatalf("player on port %d was not found", port)
 }

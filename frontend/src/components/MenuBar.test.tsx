@@ -24,7 +24,7 @@ describe('MenuBar', () => {
     expect(onExportUnityData).toHaveBeenCalledOnce();
   });
   it('主菜单只展示文件、视图和检查更新', () => {
-    renderBar({ checkUpdate: vi.fn() });
+    renderBar({ onCheckUpdate: vi.fn() });
     expect(screen.getByTestId('menubar')).toBeInTheDocument();
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['文件', '视图', '检查更新']);
   });
@@ -64,7 +64,7 @@ describe('MenuBar', () => {
   });
 
   it('移到检查更新时收起视图菜单', async () => {
-    renderBar({ checkUpdate: vi.fn() });
+    renderBar({ onCheckUpdate: vi.fn() });
     await userEvent.click(screen.getByRole('menuitem', { name: '视图' }));
     expect(screen.getByRole('menu')).toBeInTheDocument();
     await userEvent.hover(screen.getByRole('menuitem', { name: '检查更新' }));
@@ -72,14 +72,9 @@ describe('MenuBar', () => {
   });
 });
 
-it('shows update progress and the result in the save-style modal', async () => {
-  let finish!: (message: string) => void;
-  renderBar({ checkUpdate: () => new Promise(resolve => { finish = resolve; }) });
+it('点击检查更新时通知主界面', async () => {
+  const onCheckUpdate = vi.fn();
+  renderBar({ onCheckUpdate });
   await userEvent.click(screen.getByRole('menuitem', { name: '检查更新' }));
-  expect(screen.getByRole('progressbar', { name: '检查更新进度' })).toBeInTheDocument();
-  finish('当前已是最新版本 v0.2.0');
-  const modal = await screen.findByRole('dialog', { name: '检查更新完成' });
-  expect(modal).toHaveTextContent('当前已是最新版本 v0.2.0');
-  await userEvent.click(screen.getByRole('button', { name: '确定' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onCheckUpdate).toHaveBeenCalledOnce();
 });

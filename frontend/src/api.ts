@@ -1,3 +1,4 @@
+import type { UpdateProgressEvent } from '../bindings/unityperf/services/models';
 // 对 Wails bindings 的薄封装：组件只依赖本模块，便于测试时 mock。
 // 绑定层的 Go 切片可能为 null，这里统一归一化为空数组。
 import { Events } from '@wailsio/runtime';
@@ -51,7 +52,13 @@ export const api = {
   setRecording: (on: boolean): Promise<void> => PerfService.SetRecording(on),
   capturePSS: () => PerfService.CaptureAndroidMemory(),
   showMemoryWindow: () => PerfService.ShowMemoryWindow(),
-  checkUpdate: () => PerfService.CheckForUpdate(),
+  update: {
+    check: () => PerfService.CheckUpdate(),
+    install: () => PerfService.InstallUpdate(),
+    cancel: () => PerfService.CancelUpdate(),
+    onProgress: (handler: (progress: UpdateProgressEvent) => void): (() => void) =>
+      Events.On('perf:update-progress', (ev: { data: UpdateProgressEvent }) => handler(ev.data)),
+  },
   revealExport: (path: string): Promise<void> => PerfService.RevealExport(path),
   exportInfo: PerfService.UPACExportInfo,
   exportUPAC: PerfService.ExportNamedUPAC,
