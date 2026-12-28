@@ -1,7 +1,6 @@
 package unityprofiler
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -74,77 +73,96 @@ func CheckFrameWindow(raw [][]byte, visible []profileframe.Frame) error {
 
 // VisitFrames decodes sequentially without retaining all completed frames.
 func VisitFrames(chunks [][]byte, progress ReplayProgress, visit func(profileframe.Frame)) error {
-	count := 0
-	report := func(done int) {
+	if progress != nil {
+		progress(0, len(chunks))
+	}
+	replay := NewStreamReplay(visit)
+	for i, chunk := range chunks {
+		if !replay.Feed(chunk) {
+			break
+		}
 		if progress != nil {
-			progress(done, len(chunks))
+			progress(i+1, len(chunks))
 		}
 	}
-	if len(chunks) == 0 {
-		return errors.New("原始 Profiler 数据为空")
-	}
-	hdr, ok := firstStreamHeader(chunks)
-	if !ok {
-		return ErrNoStreamHeader
-	}
-	h, err := ParseStreamHeader(hdr)
-	if err != nil {
-		return fmt.Errorf("Profiler 数据流头无效：%w", err)
-	}
-	if !IsSupportedStreamVersion(h.FormatVersion) {
-		return fmt.Errorf("Profiler 数据流格式 %#x 不受支持（仅支持 Unity %s，格式 %#x）",
-			h.FormatVersion, protocol.SupportedUnityMajor, Unity2022StreamVersion)
-	}
-
-	epoch := 0
-	onFrame := func(snap FrameSnapshot) {
-		frame := ToMemoryFrame(snap)
-		frame.ClockEpoch = epoch
-		count++
-		visit(frame)
-	}
-	dec := NewDecoder(onFrame)
-	dec.replay = true
-	report(0)
-	for i, c := range chunks {
-		if IsStreamHeader(c) {
-			header, _ := ParseStreamHeader(c)
-			if !IsSupportedStreamVersion(header.FormatVersion) {
-				return fmt.Errorf("Profiler 数据流格式 %#x 不受支持", header.FormatVersion)
-			}
-			if epoch > 0 {
-				dec = NewDecoder(onFrame)
-				dec.replay = true
-			}
-			epoch++
-		}
-		_ = dec.Feed(c)
-		if dec.stats.Desynced {
-			return fmt.Errorf("Profiler 数据流解析失步（分块 %d）：%s", i, dec.stats.LastError)
-		}
-		report(i + 1)
-	}
-	st := dec.Stats()
-	if count == 0 {
-		reason := st.LastError
-		if reason == "" && st.DroppedChunks > 0 {
-			reason = fmt.Sprintf("丢弃了 %d 个分块", st.DroppedChunks)
-		}
-		if reason == "" {
-			reason = "未找到有效帧边界"
-		}
-		return fmt.Errorf("未能从原始数据中解析出任何帧：%s", reason)
-	}
-	return nil
+	return replay.Finish()
 }
 
-func firstStreamHeader(chunks [][]byte) ([]byte, bool) {
-	for _, c := range chunks {
-		if len(c) >= 4 && binary.LittleEndian.Uint32(c[:4]) == streamMagic {
-			return c, true
+// StreamReplay decodes a saved stream one chunk at a time, so that a caller
+// reading a large archive does not have to hold all of it.
+type StreamReplay struct {
+	visit  func(profileframe.Frame)
+	dec    *Decoder
+	epoch  int
+	chunks int
+	frames int
+	err    error
+}
+
+func NewStreamReplay(visit func(profileframe.Frame)) *StreamReplay {
+	r := &StreamReplay{visit: visit}
+	r.reset()
+	return r
+}
+
+func (r *StreamReplay) reset() {
+	r.dec = NewDecoder(func(snap FrameSnapshot) {
+		frame := ToMemoryFrame(snap)
+		frame.ClockEpoch = r.epoch
+		r.frames++
+		r.visit(frame)
+	})
+	r.dec.replay = true
+}
+
+// Feed reports whether decoding can go on. Finish returns what went wrong.
+func (r *StreamReplay) Feed(chunk []byte) bool {
+	index := r.chunks
+	r.chunks++
+	if IsStreamHeader(chunk) {
+		header, err := ParseStreamHeader(chunk)
+		if r.epoch == 0 && err != nil {
+			r.err = fmt.Errorf("Profiler 数据流头无效：%w", err)
+		} else if !IsSupportedStreamVersion(header.FormatVersion) {
+			r.err = fmt.Errorf("Profiler 数据流格式 %#x 不受支持（仅支持 Unity %s，格式 %#x）",
+				header.FormatVersion, protocol.SupportedUnityMajor, Unity2022StreamVersion)
+		} else if r.epoch > 0 {
+			r.reset()
 		}
+		r.epoch++
 	}
-	return nil, false
+	// Without a header nothing can be decoded, but a later chunk may have it.
+	if r.err != nil {
+		return r.epoch == 0
+	}
+	_ = r.dec.Feed(chunk)
+	if r.dec.stats.Desynced {
+		r.err = fmt.Errorf("Profiler 数据流解析失步（分块 %d）：%s", index, r.dec.stats.LastError)
+	}
+	return r.err == nil || r.epoch == 0
+}
+
+// Finish checks that the stream was complete enough to contain frames.
+func (r *StreamReplay) Finish() error {
+	switch {
+	case r.chunks == 0:
+		return errors.New("原始 Profiler 数据为空")
+	case r.epoch == 0:
+		return ErrNoStreamHeader
+	case r.err != nil:
+		return r.err
+	case r.frames > 0:
+		return nil
+	}
+	stats := r.dec.Stats()
+	reason := stats.LastError
+	if reason == "" && stats.DroppedChunks > 0 {
+		reason = fmt.Sprintf("丢弃了 %d 个分块", stats.DroppedChunks)
+	}
+	if reason == "" {
+		reason = "未找到有效帧边界"
+	}
+	return fmt.Errorf("未能从原始数据中解析出任何帧：%s", reason)
 }
 
 // SampleProfilerCapture 生成一段含 Deep Profile 采样树的原始数据流，

@@ -29,6 +29,13 @@ const (
 // Summaries are available at once, and Frame.Load reads the rest. The file
 // stays open until no frame refers to it, so it may be renamed or deleted.
 func OpenFile(path string, progress func(done, total int)) (File, error) {
+	return OpenStream(path, progress, nil)
+}
+
+// OpenStream is OpenFile, but passes each chunk of the raw stream to raw as it
+// is read and leaves File.Raw empty. Tracks after the stream are read later, so
+// the caller learns whether the archive is intact only at the end.
+func OpenStream(path string, progress func(done, total int), raw func(index, total int, body []byte)) (File, error) {
 	in, err := openShared(path)
 	if err != nil {
 		return File{}, err
@@ -36,7 +43,7 @@ func OpenFile(path string, progress func(done, total int)) (File, error) {
 	store := &frameStore{file: in, cache: new(frameCache)}
 	file, err := decode(&offsetReader{r: bufio.NewReaderSize(in, 1<<20)}, func(r io.Reader) ([]profileframe.Frame, error) {
 		return store.index(r.(*offsetReader), progress)
-	})
+	}, raw)
 	if err != nil || len(file.Frames) == 0 {
 		in.Close()
 	}

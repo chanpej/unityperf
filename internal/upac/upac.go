@@ -314,10 +314,10 @@ func versionForFlags(flags uint16) uint16 {
 
 // Decode reads a native archive from r.
 func Decode(r io.Reader) (File, error) {
-	return decode(r, readFrames)
+	return decode(r, readFrames, nil)
 }
 
-func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error)) (File, error) {
+func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error), visitRaw func(index, total int, body []byte)) (File, error) {
 	h, err := readHeader(r)
 	if err != nil {
 		return File{}, err
@@ -353,9 +353,12 @@ func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error
 	}
 	out.Handshake, out.Phone, out.Notes = meta.Handshake, meta.Phone, meta.Notes
 	out.SessionID = meta.SessionID
-	out.Raw = make([][]byte, h.ChunkCount)
+	if visitRaw == nil {
+		out.Raw = make([][]byte, h.ChunkCount)
+		visitRaw = func(index, _ int, body []byte) { out.Raw[index] = body }
+	}
 	totalRawBytes := 0
-	for i := range out.Raw {
+	for i := range int(h.ChunkCount) {
 		var length [4]byte
 		if _, err := io.ReadFull(r, length[:]); err != nil {
 			return File{}, fmt.Errorf("读取第 %d 个 PD3U 分块长度失败：%w", i, err)
@@ -367,11 +370,12 @@ func decode(r io.Reader, readFrames func(io.Reader) ([]profileframe.Frame, error
 		if int(n) > maxRawBytes-totalRawBytes {
 			return File{}, fmt.Errorf("原始 PD3U 数据超过上限 %d 字节", maxRawBytes)
 		}
-		out.Raw[i] = make([]byte, n)
-		if _, err := io.ReadFull(r, out.Raw[i]); err != nil {
+		body := make([]byte, n)
+		if _, err := io.ReadFull(r, body); err != nil {
 			return File{}, fmt.Errorf("读取第 %d 个 PD3U 分块失败：%w", i, err)
 		}
 		totalRawBytes += int(n)
+		visitRaw(i, int(h.ChunkCount), body)
 	}
 	if h.Flags&screenFlag != 0 {
 		var length [4]byte

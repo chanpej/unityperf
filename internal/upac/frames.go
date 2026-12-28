@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"sync"
 
 	"unityperf/internal/profileframe"
 	"unityperf/internal/protocol"
@@ -58,6 +59,12 @@ func writeFrames(w io.Writer, frames []profileframe.Frame, progress func(int, in
 	return nil
 }
 
+// A compressor is about 1 MiB, far more than most frames.
+var compressors = sync.Pool{New: func() any {
+	gz, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+	return gz
+}}
+
 func encodeFrame(frame profileframe.Frame) ([]byte, error) {
 	// A frame opened from another archive is copied without decoding it.
 	if saved, ok := frame.Detail.(*frameRef); ok {
@@ -82,7 +89,9 @@ func encodeFrame(frame profileframe.Frame) ([]byte, error) {
 		return nil, fmt.Errorf("单帧数据 %d MiB，超过上限 %d MiB", len(data)>>20, maxSavedFrameBytes>>20)
 	}
 	var compressed bytes.Buffer
-	gz, _ := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
+	gz := compressors.Get().(*gzip.Writer)
+	defer compressors.Put(gz)
+	gz.Reset(&compressed)
 	if _, err := gz.Write(data); err != nil {
 		return nil, err
 	}

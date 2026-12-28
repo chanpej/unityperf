@@ -129,6 +129,7 @@ type PerfService struct {
 	logFile           *os.File
 	recording         bool
 	captureRaw        bool
+	replayOnly        bool // The web viewer cannot save, so it drops the raw stream.
 	rawGap            bool // A paused or cut stream cannot be concatenated at arbitrary byte offsets.
 	sourceFile        string
 	loadedHS          protocol.Handshake
@@ -981,21 +982,50 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 	fileName := filepath.Base(path)
 	last := time.Time{}
 	p.emitImportProgress(fileName, "read", 0, 1, true, &last)
-	file, err := upac.OpenFile(path, func(done, total int) {
+	replay := p.newFrameReplay()
+	defer replay.close()
+	releasePrevious := sync.OnceFunc(p.releaseReplay)
+	var raw [][]byte
+	decoding, metadataOnly, chunks := true, true, 0
+	file, err := upac.OpenStream(path, func(done, total int) {
+		releasePrevious()
 		p.emitImportProgress(fileName, "parse", done, total, false, &last)
+	}, func(index, total int, body []byte) {
+		releasePrevious()
+		chunks = total
+		metadataOnly = metadataOnly && isStreamMetadata(body)
+		// The rest of the archive is still read, so that a damaged file is
+		// reported as such.
+		decoding = decoding && replay.Feed(body)
+		if !p.replayOnly {
+			raw = append(raw, body)
+		}
+		p.emitImportProgress(fileName, "parse", index+1, total, false, &last)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}
-	if len(file.Raw) > 0 && onlyStreamMetadata(file.Raw) && (len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0 || len(file.GPU.Samples) > 0 || len(file.Logs.Entries) > 0) {
-		file.Raw = nil
-	}
-	if len(file.Raw) == 0 {
+	standalone := len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0 || len(file.GPU.Samples) > 0 || len(file.Logs.Entries) > 0
+	if chunks == 0 || (metadataOnly && standalone) {
 		n, err := p.finishImport(path, file)
 		p.emitImportProgress(fileName, "parse", n, n, true, &last)
 		return n, err
 	}
-	return p.importRawPD3U(path, fileName, file, &last)
+	frames, err := replay.finish()
+	if err != nil {
+		return 0, fmt.Errorf("解析 %s 的 PD3U 数据失败：%w", filepath.Ext(path), err)
+	}
+	p.emitImportProgress(fileName, "parse", chunks, chunks, true, &last)
+	file.Raw, file.Frames = raw, frames
+	return p.finishImport(path, file)
+}
+
+// releaseReplay makes room for the next recording where memory is scarce. The
+// desktop version keeps the previous one until the new one has loaded.
+func (p *PerfService) releaseReplay() {
+	if p.replayOnly {
+		p.Clear()
+	}
 }
 
 // importUPPC loads a transparent Editor↔Player proxy capture. It is a lossless
@@ -1069,7 +1099,7 @@ func (p *PerfService) installCapture(path string, file upac.File, example bool) 
 	}
 	p.session.SetSpool(p.newFrameSpool(), p.spoolFailed)
 	p.session.ReplaceFrames(file.Frames)
-	if len(file.Raw) > 0 {
+	if len(file.Raw) > 0 && !p.replayOnly {
 		p.session.SetRaw(file.Raw)
 	}
 	p.resetScreenLocked(true)
@@ -1140,15 +1170,19 @@ func (p *PerfService) onFrame(frame profileframe.Frame) {
 
 func onlyStreamMetadata(raw [][]byte) bool {
 	for _, body := range raw {
-		if unityprofiler.IsStreamHeader(body) {
-			continue
-		}
-		chunk, err := unityprofiler.ParseChunk(body)
-		if err != nil || !chunk.IsMetadata() {
+		if !isStreamMetadata(body) {
 			return false
 		}
 	}
 	return true
+}
+
+func isStreamMetadata(body []byte) bool {
+	if unityprofiler.IsStreamHeader(body) {
+		return true
+	}
+	chunk, err := unityprofiler.ParseChunk(body)
+	return err == nil && chunk.IsMetadata()
 }
 
 func (p *PerfService) useDecodedFramesLocked() {

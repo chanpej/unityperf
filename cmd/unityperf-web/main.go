@@ -18,8 +18,7 @@ func main() {
 	// WebAssembly memory ends at 4 GiB and never shrinks.
 	debug.SetMemoryLimit(3 << 30)
 	host := js.Global().Get("unityperfHost")
-	service := services.NewPerfService()
-	service.SetEmitter(func(name string, data any) {
+	service := services.NewWebService(func(name string, data any) {
 		if encoded, err := json.Marshal(data); err == nil {
 			host.Call("emit", name, string(encoded))
 		}

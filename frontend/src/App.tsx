@@ -257,6 +257,10 @@ function App() {
         navigate('概览');
       }
       setLoadRevision(current => current + 1);
+    } catch (e) {
+      // 网页版为了省内存会先释放上一份录制，失败后界面要回到空状态。
+      if (isWeb) { setLoadRevision(current => current + 1); await refresh(); }
+      throw e;
     } finally {
       importing.current = false;
       setImportProgress(null);
