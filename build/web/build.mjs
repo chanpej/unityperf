@@ -1,4 +1,5 @@
-// 构建网页版到 bin/web。需要 Go 和 Node，不需要 wails3。
+// 构建网页版到 bin/web，并打包成随仓库提交的 bin/unityperf-web.tar.gz。
+// wails3 build 的正式构建会自动运行。需要 Go 和 Node，不需要 wails3。
 // 用法：node build/web/build.mjs [--engine-only]
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,6 +24,9 @@ if (!process.argv.includes('--engine-only')) {
   const node = (script, ...args) => run(process.execPath, [join(frontend, 'node_modules', script), ...args], { cwd: frontend, stdio: 'inherit' });
   node('typescript/bin/tsc');
   node('vite/bin/vite.js', 'build', '--config', 'vite.web.config.ts');
-  const { version } = JSON.parse(readFileSync(join(root, 'update.json'), 'utf8'));
+  // 发布时 update.json 要等 exe 构建完才更新，所以取程序里的版本号。
+  const [, version] = /appVersion = "([^"]+)"/.exec(readFileSync(join(root, 'services/update.go'), 'utf8'));
   writeFileSync(join(root, 'bin/web/version.json'), JSON.stringify({ version }) + '\n');
+  // 只用相对路径，避免部分 tar 把 Windows 盘符当成远程主机。
+  run('tar', ['-czf', 'unityperf-web.tar.gz', '-C', 'web', '.'], { cwd: join(root, 'bin') });
 }
