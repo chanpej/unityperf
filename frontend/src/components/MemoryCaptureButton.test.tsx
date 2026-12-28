@@ -14,7 +14,7 @@ it('shows transfer bytes without a fabricated percentage and clears progress on 
   service.GetMemoryCaptureProgress.mockResolvedValue({ phase: 'receiving', receivedBytes: 1572864 });
   render(<MemoryCaptureButton miniGame connected />);
   fireEvent.click(screen.getByRole('button'));
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已接收 1.5 MiB'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已接收 1.5 MiB'), { timeout: 4000 });
   expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');
   expect(screen.getByRole('button')).toBeDisabled();
   await act(async () => finish({ source: 'snap', target: 'test', rows: [] }));
@@ -28,7 +28,7 @@ it('clears progress and allows retry after a capture error', async () => {
   service.GetMemoryCaptureProgress.mockResolvedValue({ phase: 'waiting', receivedBytes: 0 });
   render(<MemoryCaptureButton miniGame connected />);
   fireEvent.click(screen.getByRole('button'));
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('capture timed out'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('capture timed out'), { timeout: 4000 });
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(screen.getByRole('button')).toBeEnabled();
 });

@@ -30,6 +30,8 @@ type gpuPhone struct {
 func (f *gpuPhone) run(_ context.Context, args ...string) (string, error) {
 	line := strings.Join(args, " ")
 	switch {
+	case strings.Contains(line, "GLES:"):
+		return "/dev/kgsl-3d0\nGLES: Qualcomm, Adreno (TM) 616, OpenGL ES 3.2\nbusy=\n", nil
 	case strings.HasPrefix(line, "devices"):
 		return "List of devices attached\nUSB1 device model:PCGM00\n", nil
 	case strings.Contains(line, "r l -v"):
@@ -76,7 +78,7 @@ func TestGPUCounterRecordingLifecycle(t *testing.T) {
 	stream := <-phone.streams
 	io.WriteString(stream, "F\nDGPU % Utilization,Clocks / Second,\nD70,500,\nT\n")
 	v := waitGPU(t, p, func(v GPUCounterView) bool { return v.Samples == 1 })
-	if !v.Enabled || v.Status != "采集中" || v.Serial != "USB1" || !v.SampleAxis || *v.Latest[0] != 70 ||
+	if !v.Enabled || v.Status != "采集中" || v.Serial != "USB1" || v.GPU != "Adreno 616" || !v.SampleAxis || *v.Latest[0] != 70 ||
 		len(v.Series) != 1 || *v.Series[0].Values[299] != 500 {
 		t.Fatalf("%+v", v)
 	}
@@ -142,13 +144,13 @@ func TestGPUCountersFollowFramesAndArchive(t *testing.T) {
 		p.session.AppendFrame(f)
 	}
 	names := []string{"Clocks / Second", "GPU % Utilization"}
-	p.gpu.track = gpucounters.Track{Device: "USB1", Offsets: map[int]int64{1: 1000 * ms}}
+	p.gpu.track = gpucounters.Track{Device: "USB1", GPU: "Mali-G77 MC9", Offsets: map[int]int64{1: 1000 * ms}}
 	p.gpu.track.Append(1200*ms, 1, names, []float64{10, 1})
 	p.gpu.track.Append(1400*ms, 1, names, []float64{30, 3})
 	check := func(p *PerfService) {
 		t.Helper()
 		v := p.GPUCounterWindow(1, 9, -1, []string{"Clocks / Second", "missing"})
-		if v.SampleAxis || len(v.Series) != 1 || !slices.Equal(v.Metrics, names) {
+		if v.GPU != "Mali-G77 MC9" || v.SampleAxis || len(v.Series) != 1 || !slices.Equal(v.Metrics, names) {
 			t.Fatalf("%+v", v)
 		}
 		got := v.Series[0].Values
@@ -171,6 +173,11 @@ func TestGPUCountersFollowFramesAndArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(replay)
+	// Recordings made before the model was stored name it after the phone.
+	replay.gpu.track.GPU, replay.capturePhone = "", &PhoneInfo{GPU: "ARM Mali-G77 MC9"}
+	if v := replay.GPUCounterWindow(0, 0, -1, nil); v.GPU != "ARM Mali-G77 MC9" {
+		t.Fatal(v.GPU)
+	}
 	if err = replay.SetGPUCounterCapture(true, "USB1", "core"); err == nil {
 		t.Fatal("started sampling during replay")
 	}

@@ -1,11 +1,11 @@
-# Runs sdpcli on the phone and forwards its CSV as it grows.
-# usage: run.sh IDS PERIOD_MS stream|chunks
+# Runs the counter tool on the phone and forwards its CSV as it grows.
+# usage: run.sh IDS PERIOD_MS stream|chunks TOOL
 # Output: "F" new CSV, "D<row>" complete row, "T"/"P" end of a pass (P: a row is
-# half written), "L<text>" sdpcli log after a failure. The passes double as a
+# half written), "L<text>" tool log after a failure. The passes double as a
 # heartbeat: once the computer is gone the write fails and cleanup runs.
 dir=${0%/*}
 cd "$dir" || exit 1
-ids=$1 period=$2 mode=$3
+ids=$1 period=$2 mode=$3 tool=$4
 pid= buf=
 
 running() { kill -0 "$pid" 2>/dev/null; }
@@ -42,7 +42,7 @@ while :; do
   mkdir out || exit 1
   limit=
   [ "$mode" = chunks ] && limit="-c $((5000 / period))"
-  ./sdpcli r c $limit -p "$period" -o ./out "$ids" >log 2>&1 </dev/null &
+  "./$tool" r c $limit -p "$period" -o ./out "$ids" >log 2>&1 </dev/null &
   pid=$!
   open= buf=
   while :; do

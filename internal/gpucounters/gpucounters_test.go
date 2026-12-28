@@ -36,27 +36,83 @@ sdpcli has finished executing, exiting...
 `
 
 func TestCatalogAndPreset(t *testing.T) {
-	list, err := parseCatalog(catalogText)
+	list, err := parseCatalog(Adreno, catalogText)
 	if err != nil || len(list) != 3 {
 		t.Fatal(list, err)
 	}
-	ids, names, err := choose(list, "core")
+	ids, names, err := choose(list, Adreno, "core")
 	if err != nil || ids != "9,31" || !slices.Equal(names, []string{"GPU % Utilization", clock}) {
 		t.Fatal(ids, names, err)
 	}
-	if _, _, err = choose(list[2:], "core"); err == nil {
+	if _, _, err = choose(list[2:], Adreno, "core"); err == nil {
 		t.Fatal("accepted a phone without any of the counters")
 	}
-	if _, _, err = choose(list, "nope"); err == nil {
+	if _, _, err = choose(list, Adreno, "nope"); err == nil {
 		t.Fatal("unknown preset accepted")
 	}
-	_, err = parseCatalog(`CANNOT LINK EXECUTABLE "./sdpcli": library "libadsprpc.so" not found: needed by main executable`)
+	_, err = parseCatalog(Adreno, `CANNOT LINK EXECUTABLE "./sdpcli": library "libadsprpc.so" not found: needed by main executable`)
 	if err == nil || !strings.Contains(err.Error(), "模拟器不支持") {
 		t.Fatal(err)
 	}
 	for _, p := range Presets {
-		if len(p.Metrics) > 9 || !slices.Contains(p.Metrics, clock) {
-			t.Fatal(p)
+		for _, vendor := range []Vendor{Adreno, Mali, PowerVR} {
+			if n := len(p.Metrics[vendor]); n < 2 || n > 9 {
+				t.Fatal(p.ID, vendor, n)
+			}
+		}
+	}
+}
+
+func TestPowerVRNamesDependOnTheDriver(t *testing.T) {
+	list := []metric{{1, "Frames"}, {2, "% Tiler active"}, {3, "% Renderer active"}}
+	if ids, _, err := choose(list, PowerVR, "core"); err != nil || ids != "3,2" {
+		t.Fatal(ids, err)
+	}
+	if ids, _, err := choose(list[:1], PowerVR, "core"); err != nil || ids != "1" {
+		t.Fatal("no fallback for unknown names:", ids, err)
+	}
+	if _, _, err := choose(list[:1], PowerVR, "texture"); err == nil {
+		t.Fatal("showed unrelated counters as texture counters")
+	}
+}
+
+func TestParseVendor(t *testing.T) {
+	for _, c := range []struct {
+		output string
+		vendor Vendor
+		model  string
+		busy   bool
+	}{
+		{"/dev/kgsl-3d0\negl=adreno\nGLES: Qualcomm, Adreno (TM) 616, OpenGL ES 3.2\nbusy=\n", Adreno, "Adreno 616", false},
+		{"/dev/mali0\r\negl=meow\r\nGLES: ARM, Mali-G77 MC9, OpenGL ES 3.2\r\nbusy=12 34\r\n", Mali, "Mali-G77 MC9", true},
+		{"egl=\nGLES: ARM, Immortalis-G715, OpenGL ES 3.2\nbusy=\n", Mali, "Immortalis-G715", false},
+		{"egl=powervr\nbusy=\n", PowerVR, "PowerVR", false},
+		{"egl=\nGLES: Imagination Technologies, PowerVR Rogue GE8320, OpenGL ES 3.2\nbusy=\n", PowerVR, "PowerVR Rogue GE8320", false},
+		// Emulators only claim a GPU; the tool then reports the missing driver.
+		{"egl=emulation\nGLES: Qualcomm, Adreno (TM) 640, OpenGL ES 3.1\nbusy=\n", Adreno, "Adreno 640", false},
+	} {
+		vendor, model, busy, err := parseVendor(c.output)
+		if err != nil || vendor != c.vendor || model != c.model || busy != c.busy {
+			t.Errorf("%q: %v %q %v %v", c.output, vendor, model, busy, err)
+		}
+	}
+	if _, _, _, err := parseVendor("egl=\nGLES: Samsung, Xclipse 940, OpenGL ES 3.2\nbusy=\n"); err == nil || !strings.Contains(err.Error(), "Xclipse 940") {
+		t.Fatal(err)
+	}
+	if _, _, _, err := parseVendor(""); err == nil {
+		t.Fatal("recognized nothing")
+	}
+}
+
+func TestFailureNamesTheDriverProblem(t *testing.T) {
+	for output, want := range map[string]string{
+		"Could not get available realtime metrics. No Mali or PowerVR driver":           "模拟器不支持",
+		"Could not get available realtime metrics. Mali: Permission denied":             "（Mali: Permission denied）",
+		"Could not get available realtime metrics. Mali: unsupported GPU or driver":     "Mali-T",
+		"Could not start monitoring realtime metrics. backend sampler creation failure": "（backend sampler creation failure）",
+	} {
+		if got := failure(Mali, output); !strings.Contains(got, want) {
+			t.Errorf("%q -> %q", output, got)
 		}
 	}
 }
@@ -136,17 +192,18 @@ type phone struct {
 	t      *testing.T
 	root   string
 	sh     string
-	sdpcli string
+	tool   string
+	probe  string // Answer to the GPU probe.
 	mu     sync.Mutex
-	pushes int
+	pushed string
 }
 
-func newPhone(t *testing.T, sdpcli string) *phone {
+func newPhone(t *testing.T, tool string) *phone {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("needs a POSIX shell")
 	}
-	return &phone{t: t, root: filepath.ToSlash(t.TempDir()), sh: sh, sdpcli: sdpcli}
+	return &phone{t: t, root: filepath.ToSlash(t.TempDir()), sh: sh, tool: tool, probe: "/dev/kgsl-3d0\nbusy=\n"}
 }
 
 func (f *phone) local(s string) string {
@@ -160,16 +217,16 @@ func (f *phone) run(ctx context.Context, args ...string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if strings.HasSuffix(args[4], "/sdpcli") {
+		if name := filepath.Base(args[4]); name != "run.sh" {
 			f.mu.Lock()
-			f.pushes++
+			f.pushed = name + " " + string(data)
 			f.mu.Unlock()
-			data = []byte(f.sdpcli)
+			data = []byte(f.tool)
 		}
 		return "", os.WriteFile(f.local(args[4]), data, 0o755)
 	case "shell":
-		if strings.HasPrefix(args[3], "pidof") {
-			return "", nil
+		if args[3] == vendorProbe {
+			return f.probe, nil
 		}
 		out, err := exec.CommandContext(ctx, f.sh, "-c", f.local(args[3])).CombinedOutput()
 		if err != nil {
@@ -204,7 +261,7 @@ func collect(t *testing.T, f *phone, patience time.Duration, want int) ([]Row, e
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	var rows []Row
-	err := Stream(ctx, Options{Serial: "S", Tool: []byte("tool"), Preset: "core", Run: f.run, Open: f.open, Patience: patience}, func(row Row) {
+	err := Stream(ctx, Options{Serial: "S", Tool: func(v Vendor) ([]byte, error) { return []byte(v), nil }, Preset: "core", Run: f.run, Open: f.open, Patience: patience}, func(row Row) {
 		if rows = append(rows, row); len(rows) == want {
 			cancel()
 		}
@@ -235,6 +292,22 @@ i=0; while [ $i -lt 100 ]; do i=$((i+1)); printf '%s,' $i >>$f; sleep 0.1; echo 
 	}
 }
 
+func TestStreamPicksTheProgramForMali(t *testing.T) {
+	f := newPhone(t, "#!/bin/sh\nif [ \"$2\" = l ]; then printf '2 metrics supported.\\n 1.\\t%% Tiler Utilization\\n 2.\\tGPU Active Cycles / Second\\n'; exit; fi\n"+
+		`f=out/realtime_results_1.csv
+echo 'GPU Active Cycles / Second,% Tiler Utilization,' >$f
+i=0; while [ $i -lt 100 ]; do i=$((i+1)); echo "$i,5," >>$f; sleep 0.1; done
+`)
+	f.probe = "/dev/mali0\nbusy=\n"
+	rows, err := collect(t, f, 0, 3)
+	if !errors.Is(err, context.Canceled) || len(rows) < 3 || rows[0].Names[0] != active {
+		t.Fatal(rows, err)
+	}
+	if f.pushed != "gpuprobe Mali" {
+		t.Fatal("pushed", f.pushed)
+	}
+}
+
 func TestStreamSwitchesToShortRuns(t *testing.T) {
 	// This tool only writes its CSV when a counted run ends.
 	f := newPhone(t, fakeCatalog+`if [ "$3" != -c ]; then sleep 60; exit; fi
@@ -262,18 +335,19 @@ func TestStreamReportsToolFailure(t *testing.T) {
 }
 
 func TestStreamRefusesBusyPhone(t *testing.T) {
-	run := func(_ context.Context, args ...string) (string, error) { return "4242", nil }
+	run := func(_ context.Context, args ...string) (string, error) { return "/dev/kgsl-3d0\nbusy=4242", nil }
 	err := Stream(t.Context(), Options{Preset: "core", Run: run}, func(Row) {})
 	if err == nil || !strings.Contains(err.Error(), "已有") {
 		t.Fatal(err)
 	}
 }
 
-// Set UNITYPERF_TEST_GPU_SERIAL and UNITYPERF_TEST_SDPCLI to sample a phone.
+// Set UNITYPERF_TEST_GPU_SERIAL and UNITYPERF_TEST_GPU_TOOL (the matching
+// program) to sample a phone. UNITYPERF_TEST_GPU_VENDOR overrides detection.
 func TestLivePhone(t *testing.T) {
-	serial, tool := os.Getenv("UNITYPERF_TEST_GPU_SERIAL"), os.Getenv("UNITYPERF_TEST_SDPCLI")
+	serial, tool := os.Getenv("UNITYPERF_TEST_GPU_SERIAL"), os.Getenv("UNITYPERF_TEST_GPU_TOOL")
 	if serial == "" || tool == "" {
-		t.Skip("needs an Adreno phone and sdpcli")
+		t.Skip("needs a phone and its counter tool")
 	}
 	data, err := os.ReadFile(tool)
 	if err != nil {
@@ -281,8 +355,17 @@ func TestLivePhone(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
+	run := adbforward.DefaultRun
+	if vendor := os.Getenv("UNITYPERF_TEST_GPU_VENDOR"); vendor != "" {
+		run = func(ctx context.Context, args ...string) (string, error) {
+			if args[len(args)-1] == vendorProbe {
+				return "egl=" + vendor + "\nbusy=", nil
+			}
+			return adbforward.DefaultRun(ctx, args...)
+		}
+	}
 	start, n := time.Now(), 0
-	err = Stream(ctx, Options{Serial: serial, Tool: data, Preset: "core", Run: adbforward.DefaultRun, Open: OpenADB}, func(row Row) {
+	err = Stream(ctx, Options{Serial: serial, Tool: func(Vendor) ([]byte, error) { return data, nil }, Preset: "core", Run: run, Open: OpenADB}, func(row Row) {
 		n++
 		t.Logf("%6d ms (%+d ms) %v", row.Time.Sub(start).Milliseconds(), time.Until(row.Time).Milliseconds(), row.Values)
 		if n == 1 {
@@ -293,7 +376,7 @@ func TestLivePhone(t *testing.T) {
 		}
 	})
 	t.Log(n, err)
-	left, _ := adbforward.DefaultRun(t.Context(), "-s", serial, "shell", "ls -d /data/local/tmp/unityperf-gpu-* 2>/dev/null; pidof sdpcli || :")
+	left, _ := adbforward.DefaultRun(t.Context(), "-s", serial, "shell", "ls -d /data/local/tmp/unityperf-gpu-* 2>/dev/null; pidof sdpcli gpuprobe || :")
 	if left != "" {
 		t.Fatal("left on the phone: ", left)
 	}

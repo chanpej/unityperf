@@ -49,11 +49,14 @@ func OpenADB(ctx context.Context, args ...string) (io.ReadCloser, error) {
 
 type Options struct {
 	Serial string
-	Tool   []byte
+	// Tool returns the program that reads the counters of a GPU.
+	Tool   func(Vendor) ([]byte, error)
 	Preset string
-	Run    adbforward.Runner
-	Open   Opener
-	// Patience is how long to wait for the first row before assuming sdpcli
+	// Detected receives the GPU model before sampling starts.
+	Detected func(model string)
+	Run      adbforward.Runner
+	Open     Opener
+	// Patience is how long to wait for the first row before assuming the tool
 	// only writes its CSV when it exits.
 	Patience time.Duration
 }
@@ -77,7 +80,7 @@ func Stream(ctx context.Context, o Options, emit func(Row)) error {
 		// Rows only appear at exit on this version: use short runs instead.
 		stalled, err = session(ctx, o, "chunks", count)
 		if stalled && ctx.Err() == nil {
-			return errors.New(failure(""))
+			return errors.New(failure("", ""))
 		}
 	}
 	if ctx.Err() != nil {
@@ -94,19 +97,31 @@ func session(ctx context.Context, o Options, mode string, emit func(Row)) (stall
 		return o.Run(ctx, append([]string{"-s", o.Serial}, args...)...)
 	}
 	background := context.WithoutCancel(ctx)
-	busy, err := adb(ctx, 8*time.Second, "shell", "pidof sdpcli sdpservice || :")
+	about, err := adb(ctx, 10*time.Second, "shell", vendorProbe)
 	if err != nil {
 		return false, err
 	}
-	if strings.TrimSpace(busy) != "" {
-		return false, errors.New("手机上已有 Snapdragon Profiler 在采集，请先关闭它")
+	vendor, model, busy, err := parseVendor(about)
+	if busy {
+		return false, errors.New("手机上已有 GPU 计数器在采集（例如 Snapdragon Profiler），请先关闭它")
 	}
+	if err != nil {
+		return false, err
+	}
+	tool, err := o.Tool(vendor)
+	if err != nil {
+		return false, err
+	}
+	if o.Detected != nil {
+		o.Detected(model)
+	}
+	program := vendor.program()
 	local, err := os.MkdirTemp("", "unityperf-gpu-")
 	if err != nil {
 		return false, err
 	}
 	defer os.RemoveAll(local)
-	files := map[string][]byte{"sdpcli": o.Tool, "run.sh": []byte(strings.ReplaceAll(script, "\r\n", "\n"))}
+	files := map[string][]byte{program: tool, "run.sh": []byte(strings.ReplaceAll(script, "\r\n", "\n"))}
 	defer adb(background, 5*time.Second, "shell", "rm -rf "+dir)
 	if _, err = adb(ctx, 8*time.Second, "shell", "mkdir -m 700 "+dir); err != nil {
 		return false, err
@@ -120,25 +135,25 @@ func session(ctx context.Context, o Options, mode string, emit func(Row)) (stall
 			return false, err
 		}
 	}
-	out, err := adb(ctx, 25*time.Second, "shell", "cd "+dir+" && chmod 700 sdpcli && ./sdpcli r l -v 2>&1")
+	out, err := adb(ctx, 25*time.Second, "shell", "cd "+dir+" && chmod 700 "+program+" && ./"+program+" r l -v 2>&1")
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
 	if err != nil && out == "" {
 		return false, err
 	}
-	list, err := parseCatalog(out)
+	list, err := parseCatalog(vendor, out)
 	if err != nil {
 		return false, err
 	}
-	ids, _, err := choose(list, o.Preset)
+	ids, _, err := choose(list, vendor, o.Preset)
 	if err != nil {
 		return false, err
 	}
 
 	streamCtx, kill := context.WithCancel(background)
 	defer kill()
-	pipe, err := o.Open(streamCtx, "-s", o.Serial, "exec-out", "sh "+dir+"/run.sh "+ids+" "+strconv.FormatInt(Period.Milliseconds(), 10)+" "+mode)
+	pipe, err := o.Open(streamCtx, "-s", o.Serial, "exec-out", "sh "+dir+"/run.sh "+ids+" "+strconv.FormatInt(Period.Milliseconds(), 10)+" "+mode+" "+program)
 	if err != nil {
 		return false, err
 	}
@@ -186,7 +201,7 @@ func session(ctx context.Context, o Options, mode string, emit func(Row)) (stall
 					return false, err
 				}
 				if text := strings.TrimSpace(r.log.String()); text != "" {
-					return false, errors.New(failure(text))
+					return false, errors.New(failure(vendor, text))
 				}
 				return false, errors.New("采样连接已关闭")
 			}

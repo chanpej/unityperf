@@ -4,7 +4,7 @@ import { formatGpuMetric, gpuMetricLabel } from '../lib/gpuCounters';
 import { GpuCounterPanel, gpuTrackState, shownMetrics, type GpuCounterWindow } from './GpuCounterPanel';
 
 const metrics = ['% Shaders Busy', 'Clocks / Second', 'GPU % Utilization'];
-const recorded: GpuCounterWindow = { enabled: false, serial: 'USB1', preset: 'core', status: '', failed: false, samples: 3,
+const recorded: GpuCounterWindow = { enabled: false, serial: 'USB1', preset: 'core', gpu: 'Adreno 616', status: '', failed: false, samples: 3,
   metrics, latest: [55, 585e6, 72.4], series: [], sampleAxis: false, historyMaxMs: 0, windowStartMs: 0 };
 
 let chartHost: HTMLDivElement, controlHost: HTMLSpanElement;
@@ -37,6 +37,8 @@ it('shows utilization first and remembers the curves picked', async () => {
   expect(screen.queryByLabelText('GPU 频率曲线')).toBeNull();
   await open();
   expect(screen.queryByRole('button', { name: '开始采集' })).toBeNull();
+  expect(screen.getByText('GPU 硬件计数器回放 · Adreno 616')).toBeTruthy();
+  expect(screen.getByText('整机 · Adreno 616')).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByLabelText('GPU 频率')); });
   await screen.findByLabelText('GPU 频率曲线');
   await waitFor(() => expect(api.read).toHaveBeenLastCalledWith(5, 3, -1, ['Clocks / Second', 'GPU % Utilization']));
@@ -74,11 +76,20 @@ it('describes the track state', () => {
   expect(gpuTrackState(recorded, '', true)).toEqual({ tone: 'data', state: '回放' });
 });
 
+it('shows a value on the button for every GPU family', () => {
+  const live = { ...recorded, enabled: true, status: '采集中' };
+  expect(gpuTrackState({ ...live, metrics: ['% Tiler Utilization', 'GPU Active Cycles / Second'], latest: [5, 612e6] }, '', false).state).toBe('612 MHz');
+  expect(gpuTrackState({ ...live, metrics: ['% Renderer active'], latest: [0] }, '', false).state).toBe('0%');
+  expect(gpuTrackState({ ...live, metrics: ['x'], latest: [1] }, '', false).state).toBe('采集中');
+});
+
 it('keeps an empty choice but falls back when nothing matches', () => {
   expect(shownMetrics(metrics, undefined)).toEqual(['GPU % Utilization']);
   expect(shownMetrics(metrics, [])).toEqual([]);
   expect(shownMetrics(metrics, ['另一组'])).toEqual(['GPU % Utilization']);
   expect(shownMetrics(['a', 'b'], undefined)).toEqual(['a']);
+  expect(shownMetrics(['% Tiler Utilization', 'GPU Active Cycles / Second'], undefined)).toEqual(['GPU Active Cycles / Second']);
+  expect(shownMetrics(['% Tiler active', '% Renderer active'], undefined)).toEqual(['% Renderer active']);
 });
 
 it('formats units', () => {
@@ -89,4 +100,9 @@ it('formats units', () => {
   expect(formatGpuMetric('ALU / Fragment', 8.123)).toBe('8.12');
   expect(formatGpuMetric('% Shaders Busy', null)).toBe('—');
   expect(gpuMetricLabel('Something New')).toBe('Something New');
+  expect(gpuMetricLabel('% Renderer active')).toBe('渲染器忙碌');
+  expect(gpuMetricLabel('Renderer active')).toBe('渲染器忙碌');
+  expect(formatGpuMetric('GPU Active Cycles / Second', 612e6)).toBe('612 MHz');
+  expect(formatGpuMetric('GPU memory total bytes / Second', 2e9)).toBe('2 GB/s');
+  expect(formatGpuMetric('Fragment Overdraw', 2.417)).toBe('2.42');
 });

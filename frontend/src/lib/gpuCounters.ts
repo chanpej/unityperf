@@ -31,9 +31,61 @@ const labels: Record<string, string> = {
   '% Prims Clipped': '图元裁剪率',
   'Average Polygon Area': '平均三角形面积',
   '% Vertex Fetch Stall': '顶点读取停顿',
+  // Mali。百分比以 GPU 工作期间为分母，空闲时为 0。
+  'GPU Active Cycles / Second': 'GPU 活动时钟',
+  '% Shader Core Utilization': '着色核心利用率',
+  '% Fragment Queue Utilization': '片元队列利用率',
+  '% Non-Fragment Queue Utilization': '顶点/计算队列利用率',
+  '% Tiler Utilization': 'Tiler 利用率',
+  '% Fragment Shading': '片元着色时间',
+  '% Non-Fragment Shading': '顶点/计算着色时间',
+  '% Arithmetic Unit Utilization': '算术单元利用率',
+  '% Texture Unit Utilization': '纹理单元利用率',
+  '% Load/Store Unit Utilization': '读写单元利用率',
+  '% Varying Unit Utilization': '插值单元利用率',
+  '% Diverged Instructions': '分支发散指令',
+  'Texture Cycles / Sample': '每次采样纹理周期',
+  'Texture Samples / Second': '纹理采样数',
+  'Load/Store Memory Read (Bytes/Second)': '读写单元读带宽',
+  '% External Read Stall': '外部读停顿',
+  '% External Write Stall': '外部写停顿',
+  '% L2 Read Miss': 'L2 读未命中',
+  'Input Primitives / Second': '输入图元数',
+  'Visible Primitives / Second': '可见图元数',
+  '% Primitives Visible': '可见图元占比',
+  '% Primitives Culled by Sample Test': '过小图元剔除率',
+  'Pixels / Second': '像素数',
+  'Fragment Overdraw': '片元重绘倍数',
+  '% Quads Killed by Early ZS': 'Early ZS 剔除率',
+  // PowerVR。百分比在手机端加了“% ”前缀，查表时会去掉。
+  'Renderer active': '渲染器忙碌',
+  'Tiler active': 'Tiler 忙碌',
+  'Geometry active': '几何忙碌',
+  'Compute active': '计算忙碌',
+  '2D active': '2D 忙碌',
+  'Shader processing load': '着色器负载',
+  'Processing load: pixel': '像素着色负载',
+  'Processing load: vertex': '顶点着色负载',
+  'Processing load: compute': '计算着色负载',
+  'Register overload': '寄存器过载',
+  'GPU memory interface load': 'GPU 内存接口负载',
+  'Texturing active': '纹理单元忙碌',
+  'Texture filter load': '纹理过滤负载',
+  'Texture filter input load': '纹理过滤输入负载',
+  'Texture overload': '纹理过载',
+  'Tiler triangle load': 'Tiler 三角形负载',
+  'ISP triangle load': 'ISP 三角形负载',
+  'Triangles input / Second': '输入三角形数',
+  'Triangles output / Second': '输出三角形数',
+  'Shaded vertices / Second': '着色顶点数',
+  'Shaded pixels / Second': '着色像素数',
+  'Output pixels / Second': '输出像素数',
 };
 
-export const gpuMetricLabel = (name: string) => labels[name] ?? name;
+/** 各家 GPU 默认显示、并写在轨道按钮上的指标，按顺序取第一个有的。 */
+export const primaryMetrics = ['GPU % Utilization', 'GPU Active Cycles / Second', '% Renderer active', 'Renderer active'];
+
+export const gpuMetricLabel = (name: string) => labels[name] ?? labels[name.replace(/^% /, '')] ?? name;
 export const isPercent = (name: string) => name.includes('%');
 
 const short = (value: number) => Number(value.toPrecision(3)).toString();
@@ -47,8 +99,8 @@ function scaled(value: number, units: string[]) {
 export function formatGpuMetric(name: string, value: number | null | undefined): string {
   if (value == null) return '—';
   if (isPercent(name)) return `${short(value)}%`;
-  if (name === 'Clocks / Second') return `${Math.round(value / 1e6)} MHz`;
-  if (/bytes\/sec/i.test(name)) return scaled(value, ['B/s', 'KB/s', 'MB/s', 'GB/s']);
+  if (name === 'Clocks / Second' || name === 'GPU Active Cycles / Second') return `${Math.round(value / 1e6)} MHz`;
+  if (/bytes ?\/ ?sec/i.test(name)) return scaled(value, ['B/s', 'KB/s', 'MB/s', 'GB/s']);
   if (/\/ ?second$/i.test(name)) return `${scaled(value, ['', 'K', 'M', 'G'])}/s`;
   return short(value);
 }

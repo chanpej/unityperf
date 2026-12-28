@@ -1,5 +1,6 @@
-// Package gpucounters samples Adreno hardware counters with Qualcomm's sdpcli.
-// The program itself is in package sdpcli.
+// Package gpucounters samples GPU hardware counters on a phone over ADB. The
+// programs that run there are in packages sdpcli (Adreno) and gpuprobe (Mali
+// and PowerVR); both take the same commands and write the same CSV.
 package gpucounters
 
 import (
@@ -30,6 +31,7 @@ type Sample struct {
 // epoch to the host clock.
 type Track struct {
 	Device  string        `json:"device"`
+	GPU     string        `json:"gpu,omitempty"` // Empty in recordings made by v0.2.12 and earlier.
 	Metrics []string      `json:"metrics"`
 	Samples []Sample      `json:"samples"`
 	Offsets map[int]int64 `json:"offsets,omitempty"`

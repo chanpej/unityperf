@@ -79,6 +79,7 @@ export interface GPUCounterView {
     "enabled": boolean;
     "serial": string;
     "preset": string;
+    "gpu": string;
     "status": string;
     "failed": boolean;
     "samples": number;

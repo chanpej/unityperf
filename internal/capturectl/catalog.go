@@ -85,7 +85,7 @@ var Catalog = []Command{
 	cmd("energy-stop", "停止能耗采集，保留记录", "session", ""),
 	cmd("energy", "读取按帧对齐的能耗或独立 30 秒窗口，position 单位毫秒，省略为最新", "read", "offset:int limit:int position:int"),
 	cmd("energy-status", "最近的能耗值和样本数，不含分箱", "read", ""),
-	cmd("gpu-counters-start", "在骁龙真机上采集 GPU 硬件计数器（整机数据），会临时向手机推送 sdpcli，preset 默认 core", "device", "serial:string preset:core|shader|texture|bandwidth|geometry"),
+	cmd("gpu-counters-start", "在 Adreno、Mali 或 PowerVR 真机上采集 GPU 硬件计数器（整机数据），会临时向手机推送采集程序，preset 默认 core", "device", "serial:string preset:core|shader|texture|bandwidth|geometry"),
 	cmd("gpu-counters-stop", "停止 GPU 计数器采集，保留记录", "device", ""),
 	cmd("gpu-counters", "读取按帧对齐的 GPU 计数器或独立 30 秒窗口，metrics 为逗号分隔的指标名，默认全部", "read", "offset:int limit:int position:int metrics:string"),
 	cmd("gpu-counters-status", "GPU 计数器的最近读数、指标和样本数", "read", ""),

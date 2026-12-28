@@ -9,6 +9,7 @@ import (
 
 	"unityperf/internal/adbforward"
 	"unityperf/internal/gpucounters"
+	"unityperf/internal/gpuprobe"
 	"unityperf/internal/sdpcli"
 )
 
@@ -36,6 +37,7 @@ type GPUCounterView struct {
 	Enabled bool   `json:"enabled"`
 	Serial  string `json:"serial"`
 	Preset  string `json:"preset"`
+	GPU     string `json:"gpu"`
 	Status  string `json:"status"`
 	Failed  bool   `json:"failed"`
 	Samples int    `json:"samples"`
@@ -47,6 +49,13 @@ type GPUCounterView struct {
 	SampleAxis    bool  `json:"sampleAxis"`
 	HistoryMaxMS  int64 `json:"historyMaxMs"`
 	WindowStartMS int64 `json:"windowStartMs"`
+}
+
+func gpuCounterProgram(vendor gpucounters.Vendor) ([]byte, error) {
+	if vendor == gpucounters.Adreno {
+		return sdpcli.Program()
+	}
+	return gpuprobe.Program()
 }
 
 func (p *PerfService) stopGPUCountersLocked() {
@@ -163,9 +172,16 @@ func (p *PerfService) startGPUCountersLocked() {
 		defer close(done)
 		defer cancel()
 		if previous != nil {
-			<-previous // The phone runs one sdpcli at a time.
+			<-previous // The phone runs one tool at a time.
 		}
 		recorded := false
+		detected := func(model string) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if g.generation == generation {
+				g.track.GPU = model
+			}
+		}
 		emit := func(row gpucounters.Row) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
@@ -190,10 +206,7 @@ func (p *PerfService) startGPUCountersLocked() {
 			}
 		}
 		for ctx.Err() == nil {
-			tool, err := sdpcli.Program()
-			if err == nil {
-				err = gpucounters.Stream(ctx, gpucounters.Options{Serial: serial, Preset: preset, Tool: tool, Run: run, Open: open}, emit)
-			}
+			err := gpucounters.Stream(ctx, gpucounters.Options{Serial: serial, Preset: preset, Tool: gpuCounterProgram, Detected: detected, Run: run, Open: open}, emit)
 			p.mu.Lock()
 			if ctx.Err() == nil && err != nil {
 				if !recorded {
@@ -219,10 +232,13 @@ func (p *PerfService) GPUCounterWindow(offset, count int, positionMS int64, metr
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	g := &p.gpu
-	view := GPUCounterView{Enabled: g.enabled, Serial: g.serial, Preset: g.preset, Status: g.status, Failed: g.failed,
+	view := GPUCounterView{Enabled: g.enabled, Serial: g.serial, Preset: g.preset, GPU: g.track.GPU, Status: g.status, Failed: g.failed,
 		Samples: len(g.track.Samples), Metrics: slices.Clone(g.track.Metrics)}
 	if view.Samples == 0 {
 		return view
+	}
+	if view.GPU == "" && p.capturePhone != nil {
+		view.GPU = p.capturePhone.GPU
 	}
 	last := g.track.Samples[view.Samples-1]
 	view.Latest = make([]*float64, len(view.Metrics))
