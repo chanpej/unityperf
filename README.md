@@ -73,6 +73,13 @@ Windows 原生构建同时产出 `bin/unityperf.exe` 和 `bin/unityperf-cli.exe`
 - 含能耗且未含日志的存档使用 UPAC v5，随附离线工具可读取。单独采集的内存缩略图可在导出时取消勾选。USB 和 Wi-Fi 同时连接同一手机时按硬件序列号合并显示。
 - Deep Profile 需要 Unity 2022 Development Build 开启 Deep Profiling Support，未报告支持的 Player 会禁用开关。分配调用栈可以独立开关。
 
+## v0.2.13
+
+- 「GPU 硬件」轨道新增支持 Mali-G 系列和 PowerVR 手机，自动识别 GPU 并选用对应的指标，操作与骁龙相同。面板标题和曲线旁会显示 GPU 型号，并随存档保存。目前只在模拟器上用模拟数据验证过流程，真机效果尚待确认。
+- 各家指标的算法不同，不适合跨品牌比较数值。Mali 的百分比以 GPU 工作期间为分母，空闲时为 0；「GPU 活动时钟」是每秒实际工作的时钟数，不等于 GPU 频率。PowerVR 的指标由手机驱动提供，个别机型可能缺项。三星 Xclipse 等其他 GPU 暂不支持。
+- Mali 和 PowerVR 使用自行编译的采集程序，基于 [libGPUCounters](https://github.com/ARM-software/libGPUCounters) 和 [PVRScope](https://github.com/powervr-graphics/Native_SDK)，均为 MIT 许可，构建方法见 [build/gpuprobe](build/gpuprobe/README.md)。
+- 加载只含原始流的录制时改为边读边解析，占用内存更少，加载更快。网页版打开新录制前会先释放上一份，如果新文件损坏，需要重新打开原来的录制。
+
 ## v0.2.12
 
 - 把 `.upac` 拖进主窗口，确认后直接加载，也支持 `.uppc` 和 `.data`。当前录制还没保存时，确认框会先提醒保存。
