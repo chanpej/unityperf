@@ -27,6 +27,7 @@ import { ProfilerDetail, type CpuTab } from './ProfilerDetail';
 
 import { EnergyPanel, type EnergyAPI } from './EnergyPanel';
 import { GpuCounterPanel, type GpuCounterAPI } from './GpuCounterPanel';
+import { isWeb } from '../lib/platform';
 import { MemoryCaptureButton } from './MemoryCaptureButton';
 import { PopoverButton } from './TrackMenu';
 import { Keyboard } from 'lucide-react';
@@ -446,7 +447,7 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
         {gpuCounters && <span ref={setGpuHost} className="track-slot" />}
         {getScreenshots && setScreenCapture && <span ref={setScreenHost} className="track-slot" />}
         <span className="profiler-modules-tools">
-          <MemoryCaptureButton compact miniGame={miniGame} connected={connected} />
+          {!isWeb && <MemoryCaptureButton compact miniGame={miniGame} connected={connected} />}
           <PopoverButton label="CPU Usage 操作指南" title="CPU Usage 操作指南" className="btn ghost track-icon" align="end" width={300}
             trigger={<Keyboard size={16} aria-hidden />}>
             <div className="track-panel-head"><strong>CPU Usage 操作</strong></div>

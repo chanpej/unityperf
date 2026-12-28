@@ -24,3 +24,6 @@ __pycache__/
 /coverage.out
 /coverage.html
 /internal/rdpack/assets/runtime-*.tmp
+
+# Web viewer engine, built by build/web/build.mjs
+/frontend/src/web/generated/

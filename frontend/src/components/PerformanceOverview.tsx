@@ -4,7 +4,8 @@ import type { FrameData, SampleNode } from '../types';
 import { hotFunctions, metrics, overviewStats } from '../lib/overview';
 
 export interface OverviewActions {
-  onConnect: () => void;
+  /** 省略时只能打开录制，不能连接设备。 */
+  onConnect?: () => void;
   onExample: () => void;
   onAdvanced: () => void;
   onImport: () => void;
@@ -43,11 +44,11 @@ function Welcome({onConnect, onExample, onImport, onAdvanced, busy, replay, conn
   return <section className="welcome">
     <div className="welcome-icon"><Activity size={51} strokeWidth={2.1}/></div>
     <h1>{replay ? '这份录制没有性能帧' : connected ? '等待性能帧' : '开始性能分析'}</h1>
-    <p>{replay ? '可在内存、功耗或多轨页面查看其他采集内容。' : connected ? '请保持游戏在前台并确认录制已开启。' : '连接 Unity 2022 Player，或打开已保存的录制。'}</p>
+    <p>{replay ? '可在内存、功耗或多轨页面查看其他采集内容。' : connected ? '请保持游戏在前台并确认录制已开启。' : onConnect ? '连接 Unity 2022 Player，或打开已保存的录制。' : '打开或拖入 .upac 录制。文件只在浏览器中解析，不会上传。'}</p>
     <div className="welcome-actions">
       {replay || connected ? <button className="btn primary" onClick={onAdvanced}><ListTree size={17}/>多轨分析</button>
-        : <button className="btn primary" onClick={onConnect}><Smartphone size={17}/>连接设备</button>}
-      <button className="btn" onClick={onImport} disabled={busy}><FolderOpen size={17}/>打开录制</button>
+        : onConnect && <button className="btn primary" onClick={onConnect}><Smartphone size={17}/>连接设备</button>}
+      <button className={onConnect || replay || connected ? 'btn' : 'btn primary'} onClick={onImport} disabled={busy}><FolderOpen size={17}/>打开录制</button>
     </div>
     {!replay && !connected && <button className="example-link" onClick={onExample} disabled={busy}>
       <ChartNoAxesCombined size={16}/>查看示例录制

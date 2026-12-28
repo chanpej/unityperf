@@ -10,16 +10,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 )
 
 const Digest = "186dc240e235b3bc30259647e535a5337a6127c15427f1b578f152c0ed721f55"
-
-//go:embed sdpcli.gz
-var packed []byte
 
 // Program unpacks the program that runs on the phone.
 func Program() ([]byte, error) {

@@ -1,4 +1,4 @@
-import { FolderOpen, Pause, Play, Radio, Share, Smartphone, ChevronDown, Unplug, BatteryCharging, Scan } from 'lucide-react';
+import { X, FolderOpen, Pause, Play, Radio, Share, Smartphone, ChevronDown, Unplug, BatteryCharging, Scan } from 'lucide-react';
 import { EnergyPanel } from './components/EnergyPanel';
 import { MemoryCaptureButton, snapshotCaptured } from './components/MemoryCaptureButton';
 import { MemoryWindow } from './components/MemoryWindow';
@@ -11,13 +11,15 @@ import { api } from './api';
 import { captureDialogs } from './lib/captureDialog';
 import { loadPackageId, savePackageId } from './lib/packageIdStorage';
 import { createWindowControls } from './lib/window';
+import { isWeb } from './lib/platform';
 import { formatErrorMessage, isUserCancelled } from './lib/userCancel';
 import { initialImportProgress } from './lib/importProgress';
-import type { ImportProgressEvent, Status } from './types';
+import type { ImportProgressEvent, OpenCaptureEvent, Status } from './types';
 import { TitleBar } from './components/TitleBar';
 import { MenuBar } from './components/MenuBar';
 import { AppDialog } from './components/AppDialog';
 import { ErrorPopup } from './components/ErrorPopup';
+import { DropImport } from './components/DropImport';
 import { UnsavedDialog } from './components/UnsavedDialog';
 import { UpdateWindow } from './components/UpdateWindow';
 import { ProgressPopup, type SaveProgress } from './components/ProgressPopup';
@@ -34,6 +36,7 @@ import { UnityLogView } from './components/UnityLogView';
 
 const sections = ['概览','多轨','内存','帧调试','功耗','日志'] as const;
 type Section = typeof sections[number] | '设备';
+const visibleSections = sections.filter((name) => !isWeb || name !== '帧调试');
 const LIVE_REFRESH_MS = 200;
 const IDLE_REFRESH_MS = 500;
 
@@ -71,6 +74,7 @@ function App() {
   const [phonesRevision, setPhonesRevision] = useState(0);
   const [phones, setPhones] = useState<Awaited<ReturnType<typeof api.connectedPhones>>>();
   useEffect(() => {
+    if (isWeb) return;
     let stopped = false;
     let timer: number;
     const load = async () => {
@@ -135,6 +139,7 @@ function App() {
   }, [status.lastError]);
 
   useEffect(() => {
+    if (isWeb) return;
     let request = 0;
     const refreshAddresses = () => {
       const current = ++request;
@@ -163,7 +168,7 @@ function App() {
   }, [refresh]);
 
   useEffect(() => {
-    if (started.current) return;
+    if (isWeb || started.current) return;
     started.current = true;
     void guard(async () => {
       await api.setConnectPhoneIP(readSetting('connectPhoneIP') ?? '');
@@ -230,9 +235,9 @@ function App() {
     navigate('概览');
   });
 
-  const onImport = () => guard(async () => {
+  const loadCapture = (pick: () => Promise<string>) => guard(async () => {
     if (saving.current) return;
-    const path = await captureDialogs.open();
+    const path = await pick();
     if (!path) return;
     importing.current = true;
     setImportProgress(initialImportProgress(path));
@@ -257,6 +262,15 @@ function App() {
       setImportProgress(null);
     }
   });
+  const onImport = () => loadCapture(captureDialogs.open);
+  // 只订阅一次；处理时要用到最新的状态。
+  const openCapture = useRef<(ev: OpenCaptureEvent) => void>(() => {});
+  openCapture.current = ({ path, error: reason }) => {
+    if (reason || !path) setError(reason || '没有可打开的录制文件');
+    else if (busy) setError('正在处理其他操作，请完成后再打开录制。');
+    else void loadCapture(async () => path);
+  };
+  useEffect(() => isWeb ? api.onOpenCapture((ev) => openCapture.current(ev)) : undefined, []);
   const saveRecording = (unityData: boolean, plan?: ExportPlan) => {
     if (saving.current || busy) return;
     if (!unityData && !plan) {
@@ -308,10 +322,11 @@ function App() {
   });
   // 新建连接会清空当前录制，有未保存的数据时先让用户决定。
   const [pendingConnect, setPendingConnect] = useState<{ run: () => void } | null>(null);
+  const checkUnsaved = async () => {
+    try { return (await api.status()).unsaved === true; } catch { return status.unsaved === true; }
+  };
   const beforeConnect = async (run: () => void) => {
-    let unsaved: boolean | undefined;
-    try { unsaved = (await api.status()).unsaved; } catch { unsaved = status.unsaved; }
-    if (unsaved) setPendingConnect({ run });
+    if (await checkUnsaved()) setPendingConnect({ run });
     else run();
   };
   const [analysisPage, setAnalysisPage] = useState<'概览'|'多轨'>('概览');
@@ -366,14 +381,14 @@ function App() {
   }, []);
   const energyAPI = useMemo(() => ({ ...api.energy, read: handleEnergyRead }), [handleEnergyRead]);
   return (
-    <div className="app">
+    <div className="app" data-file-drop-target>
       {exportOptions && <ExportDataDialog info={exportOptions} onClose={() => setExportOptions(null)} onSave={plan => saveRecording(false,plan)} />}
       <TitleBar controls={windowControls} title="UnityPerf">
         <div className="title-menu">
-      <MenuBar onCheckUpdate={() => setUpdateRequest(v => v+1)}
+      <MenuBar onCheckUpdate={isWeb ? undefined : () => setUpdateRequest(v => v+1)}
         onImport={onImport}
-        onExport={() => saveRecording(false)}
-        onExportUnityData={() => saveRecording(true)}
+        onExport={isWeb ? undefined : () => saveRecording(false)}
+        onExportUnityData={isWeb ? undefined : () => saveRecording(true)}
         unityDataAvailable={status.hasRaw === true}
         saving={busy}
         onClear={onClear}
@@ -388,13 +403,13 @@ function App() {
             <small><span>{fileTitle ? '离线回放' : status.connected ? recording ? '正在录制' : '已暂停' : status.reconnecting ? '等待连接' : 'Unity 2022'}</span><DeviceInfo status={status} /></small>
           </div>
           {fileTitle && <button type="button" className="btn return-live" disabled={busy} onClick={onReturnToLive}
-            title={status.connected ? '退出回放并开始新的实时录制' : '退出回放并回到实时概览'}>
-            <Radio size={15} aria-hidden />回到实时
+            title={isWeb ? '关闭这份录制' : status.connected ? '退出回放并开始新的实时录制' : '退出回放并回到实时概览'}>
+            {isWeb ? <><X size={15} aria-hidden />关闭录制</> : <><Radio size={15} aria-hidden />回到实时</>}
           </button>}
         </div>
-        <nav className="switcher main-nav" aria-label="工作区">{sections.map(name=>
+        <nav className="switcher main-nav" aria-label="工作区">{visibleSections.map(name=>
           <button key={name} aria-pressed={section===name} onClick={()=>navigate(name)}>{name}</button>)}</nav>
-        <div className="quick-actions">
+        {!isWeb && <div className="quick-actions">
           <button className="quick-device" aria-pressed={section==='设备'} onClick={()=>setSection('设备')} title={deviceName}>
             <Smartphone size={17}/><span>{deviceName}</span><ChevronDown size={13}/>
           </button>
@@ -407,7 +422,7 @@ function App() {
             {status.connected ? recording ? <Pause size={17} fill="currentColor"/> : <Play size={17}/> : <i/>}
           </button>
           <button title="保存 UPAC" className="tool-icon" aria-label="保存 UPAC" disabled={busy} onClick={()=>saveRecording(false)}><Share size={18}/></button>
-        </div>
+        </div>}
       </div>
       <div className="app-body">
         <div className="app-main">
@@ -435,7 +450,7 @@ function App() {
         </section>}
         {section==='内存' && <section className="workspace-page memory-page">
           <div className="page-head"><h1>内存快照</h1>
-            {!status.sourceFile && <>
+            {!isWeb && !status.sourceFile && <>
               <button className="btn" disabled={busy} onClick={()=>guard(async()=>{
                 await api.capturePSS(); window.dispatchEvent(new Event(snapshotCaptured));
               })}>采集 PSS</button>
@@ -459,27 +474,27 @@ function App() {
             {status.retained>0 && <button className="btn" onClick={()=>navigate('多轨')}>对照性能帧</button>}
           </div>
           <EnergyPanel key={loadRevision} api={energyAPI} start={0} count={0} selected={-1} range={null}
-            onRange={()=>{}} onSelect={()=>{}} onWheel={()=>{}} replay={!!status.sourceFile} />
-          {!hasEnergy && <div className="page-empty"><BatteryCharging/><h2>{status.sourceFile?'录制中没有能耗样本':'等待功耗采样'}</h2>
-            <p>{status.sourceFile?'请选择包含能耗的 UPAC 文件。':'Android 需要无线 ADB 和电池供电，iPhone 需要 USB 连接。'}</p></div>}
+            onRange={()=>{}} onSelect={()=>{}} onWheel={()=>{}} replay={isWeb || !!status.sourceFile} />
+          {!hasEnergy && <div className="page-empty"><BatteryCharging/><h2>{status.sourceFile?'录制中没有能耗样本':isWeb?'还没有打开录制':'等待功耗采样'}</h2>
+            <p>{isWeb || status.sourceFile?'请选择包含能耗的 UPAC 文件。':'Android 需要无线 ADB 和电池供电，iPhone 需要 USB 连接。'}</p></div>}
         </section>}
         {section==='日志' && <section className="workspace-page log-page">
-          <div className="page-head"><h1>日志</h1><div className="switcher">
+          <div className="page-head"><h1>日志</h1>{!isWeb && <div className="switcher">
             <button aria-pressed={logTab==='unity'} onClick={()=>setLogTab('unity')}>Unity 日志</button>
             <button aria-pressed={logTab==='adb'} onClick={()=>setLogTab('adb')}>ADB 日志</button>
             <button aria-pressed={logTab==='ios'} onClick={()=>setLogTab('ios')}>iOS 日志</button>
             <button aria-pressed={logTab==='files'} onClick={()=>setLogTab('files')}>日志文件</button>
-          </div></div>
+          </div>}</div>
           {logTab==='files' ? <LogFiles phones={phones?.devices ?? []} miniGame={miniGame} packageId={packageId}/>
             : logTab==='ios' ? <IOSLogView/>
             : logTab==='adb' ? <ADBLogView phones={phones?.devices ?? []} read={api.adbLogTail}/>
             : <UnityLogView key={loadRevision} fetchLogs={api.playerLogs} clearLogs={api.clearPlayerLogs}
-                replay={!!status.sourceFile} dropped={status.logsDropped} miniGame={miniGame}/>}
+                replay={isWeb || !!status.sourceFile} dropped={status.logsDropped} miniGame={miniGame}/>}
         </section>}
         <div className="analysis-host" hidden={!active}>
-          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} gpuCounters={api.gpuCounters} replay={!!status.sourceFile} miniGame={miniGame}
+          <ProfilerView suspended={!active} key={loadRevision} focus={frameFocus} energy={api.energy} gpuCounters={api.gpuCounters} replay={isWeb || !!status.sourceFile} miniGame={miniGame}
             overview={analysisPage==='概览' ? { onExample:showExample,onImport,onAdvanced:()=>navigate('多轨'),
-              onConnect:()=>setSection('设备'),connected:status.connected,busy,replay:!!status.sourceFile } : undefined}
+              onConnect:isWeb ? undefined : ()=>setSection('设备'),connected:status.connected,busy,replay:!!status.sourceFile } : undefined}
             revision={status.totalFrames}
             totalCount={status.retained}
             fetchRange={fetchRange}
@@ -488,7 +503,7 @@ function App() {
             getTimeline={getTimeline}
             getHeavyProfile={api.frameHeavyProfile}
             getScreenshots={api.screenFilmstrip}
-            wirelessAddress={phones?.endpoint} setScreenCapture={api.setScreenCapture} startWireless={api.startWirelessScreenCapture} enableWireless={api.enableWirelessScreenADB}
+            wirelessAddress={phones?.endpoint} setScreenCapture={api.setScreenCapture} startWireless={isWeb ? undefined : api.startWirelessScreenCapture} enableWireless={api.enableWirelessScreenADB}
             recording={recording}
             connected={status.connected}
             deepProfiling={status.deepProfiling === true}
@@ -517,10 +532,12 @@ function App() {
           }}>开始新录制</button>
         </div>
       </AppDialog>
-      <UpdateWindow api={api.update} request={updateRequest} unsaved={status.unsaved === true} />
+      {!isWeb && <UpdateWindow api={api.update} request={updateRequest} unsaved={status.unsaved === true} />}
       <UnsavedDialog open={pendingConnect !== null} onClose={() => setPendingConnect(null)}
         onSave={() => { setPendingConnect(null); saveRecording(false); }}
         onDiscard={() => { setPendingConnect(null); pendingConnect?.run(); }} />
+      <DropImport busy={busy} subscribe={api.onFilesDropped} checkUnsaved={checkUnsaved}
+        onLoad={path => void loadCapture(async () => path)} onSave={() => saveRecording(false)} onError={setError} />
       <ErrorPopup message={error} open={error !== ''} onClose={() => setError('')} />
       <ProgressPopup key={saveProgress?.path} onReveal={api.revealExport} progress={importProgress} save={saveProgress} onClose={() => setSaveProgress(null)} />
 

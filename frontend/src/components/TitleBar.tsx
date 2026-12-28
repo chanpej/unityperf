@@ -1,5 +1,6 @@
 import { Minus, Square, Copy, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isWeb } from '../lib/platform';
 import { createWindowControls, type WindowControls } from '../lib/window';
 
 interface Props {
@@ -35,13 +36,13 @@ export function TitleBar({ title = 'unityperf', subtitle = '', controls, childre
           win.toggleMaximise().then(refresh).catch(() => {});
         }}
       >
-        <img className="titlebar-icon" src="/app-icon.png" alt="" aria-hidden="true" data-testid="titlebar-icon" />
+        <img className="titlebar-icon" src={`${import.meta.env.BASE_URL}app-icon.png`} alt="" aria-hidden="true" data-testid="titlebar-icon" />
         <span className="titlebar-title">{title}</span>
         {subtitle ? <span className="titlebar-sub">{subtitle}</span> : null}
       </div>
       {children}
       {children && <div className="titlebar-space" onDoubleClick={() => win.toggleMaximise().then(refresh).catch(() => {})}/>}
-      <div className="titlebar-controls">
+      {!isWeb && <div className="titlebar-controls">
         <button
           type="button"
           className="titlebar-btn"
@@ -69,7 +70,7 @@ export function TitleBar({ title = 'unityperf', subtitle = '', controls, childre
         >
           <X size={14} aria-hidden />
         </button>
-      </div>
+      </div>}
     </header>
   );
 }

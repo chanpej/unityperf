@@ -1,0 +1,42 @@
+import { emit, mount } from './runtime';
+
+const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+
+function open(blob: Blob, name: string) { emit('perf:open-capture', { path: mount(blob, name) }); }
+
+async function openURL(address: string, name: string) {
+  try {
+    const url = new URL(address, document.baseURI);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    open(await response.blob(), name || decodeURIComponent(url.pathname.split('/').pop() ?? '') || 'capture.upac');
+  } catch (error) {
+    emit('perf:open-capture', { error: `无法下载录制文件：${error instanceof Error ? error.message : String(error)}` });
+  }
+}
+
+/** 接收拖入的文件、?file= 参数和宿主页面发来的录制。 */
+export function startEmbedding() {
+  window.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer!.dropEffect = 'copy';
+  });
+  window.addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    emit('perf:files-dropped', { paths: [...event.dataTransfer!.files].map((file) => mount(file, file.name)) });
+  });
+
+  const parameters = new URLSearchParams(location.search);
+  const address = parameters.get('file');
+  if (address) void openURL(address, parameters.get('name') ?? '');
+
+  if (window.parent === window) return;
+  window.addEventListener('message', ({ source, data }) => {
+    if (source !== window.parent || data?.type !== 'unityperf:open') return;
+    if (data.file instanceof Blob) open(data.file, String(data.name ?? (data.file as File).name ?? 'capture.upac'));
+    else if (typeof data.url === 'string') void openURL(data.url, String(data.name ?? ''));
+  });
+  window.parent.postMessage({ type: 'unityperf:ready' }, '*');
+}

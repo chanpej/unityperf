@@ -1,5 +1,6 @@
 import { Circle, Pause } from 'lucide-react';
 import { connectionLabel, frameCountLabel, recordingLabel } from '../lib/statusBar';
+import { isWeb } from '../lib/platform';
 import type { Status } from '../types';
 
 interface Props {
@@ -18,11 +19,11 @@ export function StatusBar({ status, busy = false, showProfilerLabel = false }: P
 
   return (
     <footer className="statusbar" data-testid="statusbar" role="status">
-      <span className={`statusbar-item ${connected ? 'is-on' : reconnecting ? 'is-warn' : ''}`}>
+      {!isWeb && <><span className={`statusbar-item ${connected ? 'is-on' : reconnecting ? 'is-warn' : ''}`}>
         <span className={`conn-dot ${connected ? 'on' : reconnecting ? 'wait' : ''}`} aria-hidden />
         {showProfilerLabel && 'Unity Profiler · '}{connectionLabel(status)}
       </span>
-      <span className="statusbar-sep" aria-hidden />
+      <span className="statusbar-sep" aria-hidden /></>}
       <span className={`statusbar-item ${paused || reconnecting ? 'is-warn' : connected ? 'is-on' : ''}`}>
         {paused || reconnecting ? <Pause size={11} aria-hidden /> : <Circle size={8} aria-hidden />}
         {rec}

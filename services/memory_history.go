@@ -11,7 +11,6 @@ import (
 	"unityperf/internal/screenshots"
 	"unityperf/internal/upac"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type MemoryRecord struct {
@@ -138,18 +137,4 @@ func (p *PerfService) captureMemoryThumbnail(serial string, capture func(context
 		return nil
 	}
 	return shot.JPEG
-}
-func (p *PerfService) ShowMemoryWindow() {
-	p.memoryWindowMu.Lock()
-	defer p.memoryWindowMu.Unlock()
-	app := application.Get()
-	if w, ok := app.Window.GetByName("memory-snapshots"); ok {
-		if w.IsMinimised() {
-			w.Restore()
-		}
-		w.Show()
-		w.Focus()
-		return
-	}
-	app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "memory-snapshots", Title: "内存快照 · unityperf", URL: "/?window=memory", Width: 1020, Height: 680, MinWidth: 700, MinHeight: 440, BackgroundColour: application.NewRGB(255, 255, 255), Windows: application.WindowsWindow{Theme: application.Light}})
 }

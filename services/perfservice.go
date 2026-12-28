@@ -14,8 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-
 	"unityperf/internal/adbforward"
 	"unityperf/internal/capture"
 	"unityperf/internal/collector"
@@ -52,6 +50,14 @@ type TickEvent struct {
 	Retained     int    `json:"retained"`
 	Connected    bool   `json:"connected"`
 	Recording    bool   `json:"recording"`
+}
+
+// FilesDroppedEventName 是把文件拖进主窗口时推送给前端的事件名。
+const FilesDroppedEventName = "perf:files-dropped"
+
+// FilesDroppedEvent 携带拖入文件的本机路径，由前端确认后再加载。
+type FilesDroppedEvent struct {
+	Paths []string `json:"paths"`
 }
 
 // ImportProgressEvent 是加载存档时的解析进度。
@@ -190,17 +196,6 @@ func NewPerfService() *PerfService {
 	p.client.SetLogHandler(p.onPlayerLog)
 	go p.uiLoop()
 	return p
-}
-
-// ServiceStartup 在 Wails 应用启动时注入事件发射器，并打开诊断日志。
-func (p *PerfService) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
-	app := application.Get()
-	p.mu.Lock()
-	p.emit = func(name string, data any) { app.Event.Emit(name, data) }
-	p.mu.Unlock()
-	p.openLog()
-
-	return nil
 }
 
 func (p *PerfService) ServiceShutdown() error {
