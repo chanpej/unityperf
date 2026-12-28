@@ -279,3 +279,11 @@
   .device-line { flex-wrap:wrap; }
   .device-line>div { flex-basis:35%; }
 }
+
+/* Drop a capture onto the window */
+.drop-overlay { position:fixed; inset:0; z-index:1100; display:grid; place-items:center; padding:24px; background:#17203330; backdrop-filter:blur(6px); pointer-events:none; }
+.drop-overlay>div { display:grid; justify-items:center; gap:8px; padding:34px 56px; color:var(--text-dim); background:white; border:2px dashed var(--accent); border-radius:18px; }
+.drop-overlay svg { color:var(--accent); }
+.drop-overlay strong { color:var(--text); font-size:17px; font-weight:620; }
+.drop-file { display:grid; gap:3px; margin:0 0 12px; overflow-wrap:anywhere; }
+.drop-file small { color:var(--text-dim); }

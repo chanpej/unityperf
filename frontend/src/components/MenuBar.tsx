@@ -4,7 +4,8 @@ export type MenuId = 'file' | 'view';
 
 interface Props {
   onImport: () => void;
-  onExport: () => void;
+  /** 省略时不显示保存命令。 */
+  onExport?: () => void;
   onExportUnityData?: () => void;
   unityDataAvailable?: boolean;
   saving?: boolean;
@@ -66,9 +67,9 @@ export function MenuBar({
             <button type="button" className="menubar-cmd" role="menuitem" onClick={() => run(onImport)}>
               加载数据
             </button>
-            <button type="button" className="menubar-cmd" role="menuitem" disabled={saving} onClick={() => run(onExport)}>
+            {onExport && <button type="button" className="menubar-cmd" role="menuitem" disabled={saving} onClick={() => run(onExport)}>
               保存数据 (.upac)
-            </button>
+            </button>}
             {onExportUnityData && (
               <button type="button" className="menubar-cmd" role="menuitem" disabled={saving || !unityDataAvailable}
                 title={unityDataAvailable ? undefined : '需要连续的原始录制。清空或暂停后续录的数据请保存为 UPAC。'}

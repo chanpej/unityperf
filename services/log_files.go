@@ -14,7 +14,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
 	"unityperf/internal/adbforward"
 )
 
@@ -311,22 +310,6 @@ func pullLogFiles(run adbforward.Runner, serial string, remotes []string, root s
 	}
 	if err = put(paths); err != nil {
 		return result, err
-	}
-	return LogCopyResult{FirstPath: paths[0], Count: len(paths)}, nil
-}
-
-// Local files are chosen explicitly with the native Windows picker.
-func (p *PerfService) CopyLocalLogFiles() (LogCopyResult, error) {
-	app := application.Get()
-	if app == nil {
-		return LogCopyResult{}, errors.New("请在桌面应用中选择文件")
-	}
-	paths, err := app.Dialog.OpenFile().SetTitle("选择电脑上的日志文件").CanChooseFiles(true).PromptForMultipleSelection()
-	if err != nil || len(paths) == 0 {
-		return LogCopyResult{}, err
-	}
-	if err = copyFilesToClipboard(paths); err != nil {
-		return LogCopyResult{}, err
 	}
 	return LogCopyResult{FirstPath: paths[0], Count: len(paths)}, nil
 }

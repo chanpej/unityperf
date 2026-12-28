@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"unityperf/internal/capturectl"
 	"unityperf/services"
@@ -20,6 +21,7 @@ func init() {
 	application.RegisterEvent[services.TickEvent](services.TickEventName)
 	application.RegisterEvent[services.ImportProgressEvent](services.ImportProgressEventName)
 	application.RegisterEvent[services.ExportProgressEvent](services.ExportProgressEventName)
+	application.RegisterEvent[services.FilesDroppedEvent](services.FilesDroppedEventName)
 	application.RegisterEvent[services.UpdateProgressEvent](services.UpdateProgressEventName)
 }
 
@@ -42,7 +44,7 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "unityperf-main",
 		Title:            "unityperf",
 		Width:            1440,
@@ -50,12 +52,18 @@ func main() {
 		MinWidth:         1080,
 		MinHeight:        680,
 		Frameless:        true,
+		EnableFileDrop:   true,
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 		Windows: application.WindowsWindow{
 			Theme:                  application.Light,
 			NonClientRegionSupport: true,
 		},
+	})
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		// 拖放结束时焦点还在资源管理器，取回焦点才能用键盘操作确认框。
+		window.Focus()
+		app.Event.Emit(services.FilesDroppedEventName, services.FilesDroppedEvent{Paths: event.Context().DroppedFiles()})
 	})
 
 	if runtime.GOOS == "windows" {

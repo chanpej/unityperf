@@ -5,6 +5,7 @@ import App from '../App';
 
 const state = vi.hoisted(() => ({ source: '', frame: 0, connected: false }));
 const returnToLive = vi.hoisted(() => vi.fn(async () => { state.source = ''; }));
+const drop = vi.hoisted(() => ({ files: (_: string[]) => {} }));
 const control = vi.hoisted(() => ({on:vi.fn(),off:vi.fn()}));
 vi.mock('@wailsio/runtime', () => ({ Window: { IsMaximised: async () => false }, Events:{On:control.on.mockImplementation(()=>control.off)} }));
 vi.mock('../lib/captureDialog', () => ({ captureDialogs: { open: async () => 'B.upac' } }));
@@ -32,6 +33,7 @@ vi.mock('../api', () => ({
     autoconnectAddresses: async () => [],
     onTick: () => () => {},
     onImportProgress: () => () => {},
+    onFilesDropped: (handler: (paths: string[]) => void) => { drop.files = handler; return () => {}; },
     onExportProgress: () => () => {},
     frames: async () => [emptyFrame({ frameIndex: state.frame, fps: 60 })],
     frameAt: async () => emptyFrame({frameIndex:state.frame}),
@@ -81,6 +83,20 @@ it('updates frame details after loading a different recording of the same length
   await waitFor(() => expect(screen.getByLabelText('当前帧')).toBeEnabled());
   fireEvent.change(screen.getByLabelText('当前帧'), {target: {value:'1'}});
   await waitFor(() => expect(screen.getByTestId('review-frame').textContent).toBe('22'));
+});
+
+it('拖入 UPAC 后确认，直接加载并显示新录制', async () => {
+  state.source = 'A.upac';
+  render(<App />);
+  const status = within(screen.getByRole('status'));
+  await status.findByText('A.upac');
+  await waitFor(() => expect(screen.getByRole('button', { name: '打开录制文件' })).toBeEnabled());
+  await act(async () => drop.files(['D:\\录制\\C.upac']));
+  expect(state.source).toBe('A.upac');
+  fireEvent.click(await screen.findByRole('button', { name: '加载' }));
+  await waitFor(() => expect(state.source).toBe('D:\\录制\\C.upac'));
+  await status.findByText(/C\.upac/);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('内存页保留内嵌快照列表和采集操作，移除独立窗口按钮', async () => {

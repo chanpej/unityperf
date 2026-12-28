@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Images, Square } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { isWeb } from '../lib/platform';
 import { TrackMenu, type TrackTone } from './TrackMenu';
 
 import { readSetting, writeSetting } from '../lib/connectionPreferences';
@@ -208,9 +209,9 @@ export function ScreenFilmstrip({ miniGame, fetchStrip, setCapture, wirelessAddr
         setBusy(true); setError('');
         try { setAddress(await enableWireless()); } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
       }}>通过 USB 开启无线 ADB</button>}
-    <button type="button" className={strip.enabled ? 'btn track-primary' : 'btn primary track-primary'} onClick={toggle} disabled={!!(busy || (!strip.enabled && (!connected || (wireless && !address.trim()))))}>
+    {!isWeb && <button type="button" className={strip.enabled ? 'btn track-primary' : 'btn primary track-primary'} onClick={toggle} disabled={!!(busy || (!strip.enabled && (!connected || (wireless && !address.trim()))))}>
       {strip.enabled ? <><Square size={12} aria-hidden />停止截图</> : <><Camera size={14} aria-hidden />采集截图</>}
-    </button>
+    </button>}
     {failure && <p className="track-note is-error" role="alert">{failure}</p>}
   </TrackMenu>;
   return (

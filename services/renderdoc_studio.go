@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
 	"unityperf/internal/procutil"
 )
 
@@ -39,18 +37,6 @@ type RenderDocStudioStatus struct {
 	Panel    string `json:"panel"`
 	Message  string `json:"message"`
 	Modified bool   `json:"modified"`
-}
-
-func (p *PerfService) OpenRenderDocStudio(tool, path string, eventID uint32, topRatio float64) (RenderDocStudioStatus, error) {
-	var empty RenderDocStudioStatus
-	if runtime.GOOS != "windows" || application.Get() == nil {
-		return empty, errors.New("高级分析需要 Windows 桌面版")
-	}
-	host, ok := application.Get().Window.GetByName("unityperf-main")
-	if !ok {
-		return empty, errors.New("未找到 UnityPerf 主窗口")
-	}
-	return p.studio.open(tool, path, eventID, topRatio, uintptr(host.NativeWindow()))
 }
 
 func (s *renderDocStudio) open(tool, path string, eventID uint32, ratio float64, host uintptr) (RenderDocStudioStatus, error) {

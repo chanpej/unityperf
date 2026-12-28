@@ -13,6 +13,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "perf:export-progress": services$0.ExportProgressEvent;
+            "perf:files-dropped": services$0.FilesDroppedEvent;
             "perf:import-progress": services$0.ImportProgressEvent;
             "perf:tick": services$0.TickEvent;
             "perf:update-progress": services$0.UpdateProgressEvent;

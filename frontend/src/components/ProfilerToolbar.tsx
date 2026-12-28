@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Circle, Eraser, FolderOpen, Layers, ListTree, MousePointerClick, Pause, Play, SkipForward } from 'lucide-react';
 import { formatFps, formatGCAlloc, formatMs } from '../lib/format';
+import { isWeb } from '../lib/platform';
 import type { FrameData } from '../types';
 
 interface Props {
@@ -39,7 +40,7 @@ export function ProfilerToolbar({
 
   return (
     <div className="profiler-toolbar" role="toolbar" aria-label="Profiler 工具栏">
-      <button
+      {!isWeb && <><button
         type="button"
         className={`btn ghost profiler-record ${recording && connected ? 'is-on' : ''}`}
         aria-pressed={recording && connected}
@@ -88,7 +89,7 @@ export function ProfilerToolbar({
         />
         <ListTree size={12} aria-hidden />
         Call Stacks
-      </label>
+      </label></>}
       <button type="button" className="btn ghost" onClick={onClear} title="清空数据" aria-label="清空数据">
         <Eraser size={14} aria-hidden />
       </button>

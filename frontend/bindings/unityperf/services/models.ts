@@ -63,6 +63,13 @@ export interface ExportSelection {
     "gpu": boolean;
 }
 
+/**
+ * FilesDroppedEvent 携带拖入文件的本机路径，由前端确认后再加载。
+ */
+export interface FilesDroppedEvent {
+    "paths": string[] | null;
+}
+
 export interface GPUCounterSeries {
     "metric": string;
     "values": (number | null)[] | null;

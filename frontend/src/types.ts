@@ -193,6 +193,16 @@ export interface TickEvent {
   recording?: boolean;
 }
 
+export interface FilesDroppedEvent {
+  paths: string[] | null;
+}
+
+/** 网页版的宿主页面或链接参数要求打开一份录制。 */
+export interface OpenCaptureEvent {
+  path?: string;
+  error?: string;
+}
+
 export interface ExportProgressEvent {
   path: string;
   percent: number;
