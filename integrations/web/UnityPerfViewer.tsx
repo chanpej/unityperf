@@ -5,21 +5,23 @@ interface Props {
   file?: string | Blob;
   /** 显示的文件名，必须带 .upac 后缀。省略时取自网址或文件本身。 */
   name?: string;
+  /** 解析文件的网址，由 unityperf-cli web-view 生成。省略时为录制网址加 .view，没有时下载整个录制。 */
+  view?: string;
   /** 网页版所在目录，对应网站的 public/unityperf。 */
   base?: string;
   className?: string;
   style?: CSSProperties;
 }
 
-/** 嵌入 UnityPerf 网页版。录制只在用户的浏览器里解析。 */
-export function UnityPerfViewer({ file, name, base = '/unityperf/', className, style }: Props) {
+/** 嵌入 UnityPerf 网页版。服务器上有解析文件时直接读取，否则在用户的浏览器里解析。 */
+export function UnityPerfViewer({ file, name, view, base = '/unityperf/', className, style }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     if (!file) return;
     const target = new URL(base, document.baseURI).origin;
     const message = typeof file === 'string'
-      ? { type: 'unityperf:open', url: new URL(file, document.baseURI).href, name }
+      ? { type: 'unityperf:open', url: new URL(file, document.baseURI).href, name, view: view && new URL(view, document.baseURI).href }
       : { type: 'unityperf:open', file, name };
     const send = () => frame.current?.contentWindow?.postMessage(message, target);
     // 首次加载时等 iframe 就绪；之后更换 file 时 iframe 已就绪，直接发送即可。
@@ -29,7 +31,7 @@ export function UnityPerfViewer({ file, name, base = '/unityperf/', className, s
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [file, name, base]);
+  }, [file, name, view, base]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {

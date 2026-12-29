@@ -1,5 +1,7 @@
 // Go 的 js/wasm 运行时通过 Node 风格的 globalThis.fs 访问文件。这里实现其中用到的部分：
-// 用户选择的录制按需从 Blob 读取，不整份载入；临时文件和导出文件保存在内存里。
+// 用户选择的录制按需从 Blob 读取，服务器上的解析文件按需下载，都不整份载入；临时文件和导出文件保存在内存里。
+
+import { RemoteFile } from './remote';
 
 type Callback<T = unknown> = (error: Error | null, value?: T) => void;
 export type ReadBlob = (blob: Blob, start: number, end: number) => Uint8Array;
@@ -50,7 +52,7 @@ class MemoryFile {
   }
 }
 
-type Entry = Blob | MemoryFile;
+type Entry = Blob | RemoteFile | MemoryFile;
 interface Handle { entry: Entry | null; path: string; position: number; append: boolean }
 
 function failure(code: string, path = ''): Error {
@@ -69,13 +71,13 @@ export class WebFS {
   constructor(private readBlob: ReadBlob = readInWorker) {}
 
   /** 登记一个用户选择的文件，之后 Go 可以按路径打开它。 */
-  mount(path: string, blob: Blob) { this.files.set(path, blob); }
+  mount(path: string, file: Blob | RemoteFile) { this.files.set(path, file); }
 
   /** 取走 directory 下已经写完的文件，点开头的是尚未改名的临时文件。 */
   take(directory: string): { name: string; blob: Blob }[] {
     const done: { name: string; blob: Blob }[] = [];
     for (const [path, entry] of this.files) {
-      if (!path.startsWith(`${directory}/`) || path.startsWith(`${directory}/.`) || entry instanceof Blob) continue;
+      if (!path.startsWith(`${directory}/`) || path.startsWith(`${directory}/.`) || !(entry instanceof MemoryFile)) continue;
       if ([...this.handles.values()].some((handle) => handle.entry === entry)) continue;
       this.files.delete(path);
       done.push({ name: path.slice(directory.length + 1), blob: entry.toBlob() });
@@ -106,7 +108,7 @@ export class WebFS {
       this.files.set(path, entry);
     } else if (flags & this.constants.O_CREAT && flags & this.constants.O_EXCL) {
       throw failure('EEXIST', path);
-    } else if (entry instanceof Blob && flags & 3) {
+    } else if (!(entry instanceof MemoryFile) && flags & 3) {
       throw failure('EACCES', path);
     } else if (flags & this.constants.O_TRUNC && entry instanceof MemoryFile) {
       entry.resize(0);
@@ -115,8 +117,19 @@ export class WebFS {
     return this.nextHandle++;
   });
 
-  read = (fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null, done: Callback<number>) => this.answer(done, () => {
-    const handle = this.handle(fd);
+  read = (fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null, done: Callback<number>) => {
+    const remote = this.handles.get(fd);
+    if (remote?.entry instanceof RemoteFile) {
+      remote.entry.read(buffer.subarray(offset, offset + length), position ?? remote.position).then((count) => {
+        if (position === null) remote.position += count;
+        done(null, count);
+      }, () => done(failure('EIO', remote.path)));
+      return;
+    }
+    this.answer(done, () => this.readLocal(this.handle(fd), buffer, offset, length, position));
+  };
+
+  private readLocal(handle: Handle, buffer: Uint8Array, offset: number, length: number, position: number | null): number {
     if (!handle.entry) throw failure('EISDIR', handle.path);
     const at = position ?? handle.position;
     const target = buffer.subarray(offset, offset + length);
@@ -124,16 +137,17 @@ export class WebFS {
     if (handle.entry instanceof MemoryFile) {
       count = handle.entry.read(target, at);
     } else {
-      const end = Math.min(handle.entry.size, at + length);
+      const blob = handle.entry as Blob;
+      const end = Math.min(blob.size, at + length);
       count = Math.max(0, end - at);
       if (count) {
-        try { target.set(this.readBlob(handle.entry, at, end)); }
+        try { target.set(this.readBlob(blob, at, end)); }
         catch { throw failure('EIO', handle.path); } // 原文件被移动、修改或删除。
       }
     }
     if (position === null) handle.position += count;
     return count;
-  });
+  }
 
   write = (fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null, done: Callback<number>) => this.answer(done, () => {
     const source = buffer.subarray(offset, offset + length);

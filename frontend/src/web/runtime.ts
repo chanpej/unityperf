@@ -1,6 +1,7 @@
 // 网页构建用它替换 @wailsio/runtime，界面和自动生成的绑定不需要改动。
 import wasm from './generated/unityperf.bin?url';
 import type { FromWorker, ToWorker } from './protocol';
+import type { RemoteSource } from './remote';
 
 type Handler = (event: { name: string; data: any }) => void;
 type Filter = { DisplayName?: string; Pattern?: string };
@@ -54,10 +55,10 @@ export function listening(name: string): Promise<void> {
   return new Promise((resolve) => { if (handlers.get(name)?.size) resolve(); else waiting.set(name, resolve); });
 }
 
-/** 把浏览器里的文件交给解析线程，返回可用于加载的路径。 */
-export function mount(blob: Blob, name: string): string {
+/** 把浏览器里的文件或服务器上的解析文件交给解析线程，返回可用于加载的路径。 */
+export function mount(file: Blob | RemoteSource, name: string): string {
   const path = `/files/${++mounts}/${name.replace(/[\\/]/g, '_')}`;
-  send({ type: 'mount', path, blob });
+  send({ type: 'mount', path, file });
   return path;
 }
 

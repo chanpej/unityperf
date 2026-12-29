@@ -35,10 +35,20 @@ func OpenFile(path string, progress func(done, total int)) (File, error) {
 // OpenStream is OpenFile, but passes each chunk of the raw stream to raw as it
 // is read and leaves File.Raw empty. Tracks after the stream are read later, so
 // the caller learns whether the archive is intact only at the end.
+// A view made by SaveView opens the same way.
 func OpenStream(path string, progress func(done, total int), raw func(index, total int, body []byte)) (File, error) {
 	in, err := openShared(path)
 	if err != nil {
 		return File{}, err
+	}
+	if isView(in) {
+		file, err := openView(in)
+		if err != nil {
+			in.Close()
+		} else if progress != nil {
+			progress(len(file.Frames), len(file.Frames))
+		}
+		return file, err
 	}
 	store := &frameStore{file: in, cache: new(frameCache)}
 	file, err := decode(&offsetReader{r: bufio.NewReaderSize(in, 1<<20)}, func(r io.Reader) ([]profileframe.Frame, error) {

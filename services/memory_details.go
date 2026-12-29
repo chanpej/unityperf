@@ -30,7 +30,11 @@ func (p *PerfService) MemorySnapshotDetails(id string) (memsnap.Details, error) 
 	if entry.CachePath != "" {
 		return memsnap.Inspect(entry.CachePath)
 	}
-	if len(entry.Data) == 0 {
+	data, err := entry.Snapshot()
+	if err != nil {
+		return memsnap.Details{}, fmt.Errorf("无法读取内存快照：%w", err)
+	}
+	if len(data) == 0 {
 		return memsnap.Details{}, errors.New("快照只有类型摘要，缺少完整 .snap 数据")
 	}
 	f, err := os.CreateTemp("", "unityperf-inspect-*.snap")
@@ -38,7 +42,7 @@ func (p *PerfService) MemorySnapshotDetails(id string) (memsnap.Details, error) 
 		return memsnap.Details{}, err
 	}
 	defer os.Remove(f.Name())
-	if _, err = f.Write(entry.Data); err != nil {
+	if _, err = f.Write(data); err != nil {
 		f.Close()
 		return memsnap.Details{}, err
 	}

@@ -230,6 +230,14 @@ func (p *PerfService) screenTrackLocked() screenshots.Track {
 	return screenshots.Track{Offsets: maps.Clone(p.screen.track.Offsets), Shots: slices.Clip(p.screen.track.Shots)}
 }
 
+func (p *PerfService) shotImage(shot screenshots.Shot) string {
+	image, err := shot.Image()
+	if err != nil {
+		p.logf("无法读取截图：%v", err)
+	}
+	return base64.StdEncoding.EncodeToString(image)
+}
+
 func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstrip {
 	p.mu.Lock()
 	track := p.screenTrackLocked()
@@ -242,7 +250,7 @@ func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstr
 		result.StandaloneCount = len(track.Shots)
 		if selected >= 0 && selected < len(track.Shots) {
 			shot := track.Shots[selected]
-			result.Selected = &ScreenThumbnail{Frame: selected, ID: strconv.FormatInt(shot.TimeNS, 10), Image: base64.StdEncoding.EncodeToString(shot.JPEG), CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}
+			result.Selected = &ScreenThumbnail{Frame: selected, ID: strconv.FormatInt(shot.TimeNS, 10), Image: p.shotImage(shot), CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}
 		}
 		return result
 	}
@@ -264,12 +272,12 @@ func (p *PerfService) ScreenFilmstrip(offset, count, selected int) ScreenFilmstr
 		}
 	}
 	for _, item := range stableThumbnails(candidates, window, maxThumbs) {
-		item.thumbnail.Image = base64.StdEncoding.EncodeToString(item.shot.JPEG)
+		item.thumbnail.Image = p.shotImage(item.shot)
 		result.Thumbnails = append(result.Thumbnails, item.thumbnail)
 	}
 	if frame, ok := p.session.FrameAt(selected); ok {
 		if shot, delta, found := track.Nearest(frame.ClockEpoch, frame.PlayerEndNS); found {
-			result.Selected = &ScreenThumbnail{ID: strconv.FormatInt(shot.TimeNS, 10), Frame: selected, Image: base64.StdEncoding.EncodeToString(shot.JPEG), DeltaMs: delta, CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}
+			result.Selected = &ScreenThumbnail{ID: strconv.FormatInt(shot.TimeNS, 10), Frame: selected, Image: p.shotImage(shot), DeltaMs: delta, CaptureMs: shot.CaptureMs, Streamed: shot.Streamed}
 		}
 	}
 	return result

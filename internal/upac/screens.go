@@ -18,6 +18,11 @@ func writeScreens(w io.Writer, track screenshots.Track) error {
 		return err
 	}
 	for i, shot := range track.Shots {
+		image, err := shot.Image()
+		if err != nil {
+			return err
+		}
+		shot.JPEG = image
 		data, err := json.Marshal(shot)
 		if err != nil {
 			return err

@@ -33,6 +33,17 @@ type Shot struct {
 	CaptureMs int64
 	Streamed  bool `json:",omitempty"`
 	JPEG      []byte
+
+	// Load reads the picture when it still lives in a file. JPEG is then empty.
+	Load func() ([]byte, error) `json:"-"`
+}
+
+// Image returns the picture, reading it if necessary.
+func (shot Shot) Image() ([]byte, error) {
+	if shot.Load == nil {
+		return shot.JPEG, nil
+	}
+	return shot.Load()
 }
 
 type Track struct {

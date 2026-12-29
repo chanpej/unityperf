@@ -24,6 +24,18 @@ type MemoryEntry struct {
 	Rows      []memsnap.Row `json:"rows"`
 	Data      []byte        `json:"-"`
 	CachePath string        `json:"-"` // Only set by the local capture service; never read from archive metadata.
+
+	// Load reads the snapshot when it still lives in a file. Data is then empty.
+	Load func() ([]byte, error) `json:"-"`
+}
+
+// Snapshot returns the complete .snap data, reading it if necessary. It does
+// not cover CachePath, whose file callers use directly.
+func (e MemoryEntry) Snapshot() ([]byte, error) {
+	if e.Load == nil {
+		return e.Data, nil
+	}
+	return e.Load()
 }
 
 func validMemory(e MemoryEntry, n uint64) bool {
@@ -45,8 +57,12 @@ func writeMemory(w io.Writer, entries []MemoryEntry) error {
 		if len(meta) > maxMetadataBytes {
 			return errors.New("内存摘要过大")
 		}
-		size := uint64(len(e.Data))
-		var source io.Reader = bytes.NewReader(e.Data)
+		data, err := e.Snapshot()
+		if err != nil {
+			return err
+		}
+		size := uint64(len(data))
+		var source io.Reader = bytes.NewReader(data)
 		var file *os.File
 		if e.CachePath != "" {
 			file, err = os.Open(e.CachePath)

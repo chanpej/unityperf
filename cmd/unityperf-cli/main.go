@@ -29,8 +29,12 @@ const usage = `unityperf-cli  ·  UnityPerf automation v1
   unityperf-cli --example slowest --limit 5
   unityperf-cli --file <capture.upac> stats
   unityperf-cli --rdc <frame.rdc> rdc-event
+  unityperf-cli web-view --path <capture.upac 或目录> [--force]
   unityperf-cli [--pid <PID> | --example | --file PATH | --rdc PATH] stdio
   unityperf-cli [--pid <PID>] mcp
+
+web-view 为网页版生成解析文件（录制名加 .view），打开时不必再下载和解析整份录制。
+目录会连同子目录一起处理，已是最新的会跳过。
 
 单次调用输出一个 JSON。stdio 按行读取 JSON 并逐行回复，保持同一会话，EOF 后释放。
 未指定 --pid 时只操作独立会话。单次调用可直接读取设备或离线数据。
@@ -76,11 +80,11 @@ func parse(argv []string) (options, ctl.Request, error) {
 		}
 		seen[key] = true
 		if !explicit {
-			if i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "--") && key != "example" && key != "pretty" && key != "read-only" {
+			if i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "--") && key != "example" && key != "pretty" && key != "read-only" && key != "force" {
 				i++
 				value = argv[i]
 			} else {
-				if key != "example" && key != "pretty" && key != "read-only" {
+				if key != "example" && key != "pretty" && key != "read-only" && key != "force" {
 					c, _ := ctl.Find(r.Command)
 					if c.Args[key].Type != "bool" {
 						return o, r, fmt.Errorf("--%s 缺少值", key)
@@ -147,6 +151,34 @@ func parse(argv []string) (options, ctl.Request, error) {
 	return o, r, nil
 }
 
+// webView needs no session, so a web server can run it for each upload.
+func webView(o options, r ctl.Request) ctl.Result {
+	path, _ := r.Args["path"].(string)
+	force, forced := r.Args["force"]
+	known := 1
+	if forced {
+		known++
+	}
+	if path == "" || len(r.Args) != known || (forced && force != "true") {
+		return ctl.Failure(r, "invalid_arguments", errors.New("用法：web-view --path <capture.upac 或目录> [--force]"))
+	}
+	if o.pid != 0 || o.auto || o.example || o.file != "" || o.rdc != "" {
+		return ctl.Failure(r, "invalid_arguments", errors.New("web-view 不接受会话参数"))
+	}
+	if o.readOnly {
+		return ctl.Failure(r, "read_only", errors.New("只读会话不允许此操作"))
+	}
+	views, err := services.BuildWebViews(path, forced)
+	if err != nil {
+		result := ctl.Failure(r, "operation_failed", err)
+		if len(views) > 1 {
+			result.Data = views
+		}
+		return result
+	}
+	return ctl.Success(r, views)
+}
+
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout)) }
 
 func run(argv []string, in io.Reader, out io.Writer) int {
@@ -199,6 +231,9 @@ func run(argv []string, in io.Reader, out io.Writer) int {
 			return send(ctl.Failure(r, "transport", err))
 		}
 		return send(ctl.Success(r, rows))
+	}
+	if r.Command == "web-view" {
+		return send(webView(o, r))
 	}
 	stream := r.Command == "stdio" || r.Command == "mcp"
 	if stream && (len(r.Args) > 0 || o.pretty) {

@@ -1,7 +1,9 @@
+import type { RemoteSource } from './remote';
+
 /** 页面与解析线程之间的消息。 */
 export type ToWorker =
   | { type: 'start'; wasm: string }
-  | { type: 'mount'; path: string; blob: Blob }
+  | { type: 'mount'; path: string; file: Blob | RemoteSource }
   | { type: 'call'; call: number; id: number; args: string };
 
 export type FromWorker =

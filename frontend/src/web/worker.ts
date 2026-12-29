@@ -1,6 +1,7 @@
 import { fs } from './installfs';
 import './generated/wasm_exec.js';
 import { fetchModule, startEngine, type Engine } from './engine';
+import { RemoteFile } from './remote';
 import type { FromWorker, ToWorker } from './protocol';
 
 const post = (message: FromWorker) => (self as unknown as Worker).postMessage(message);
@@ -17,7 +18,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
     engine = startEngine((imports) => fetchModule(data.wasm, imports), (name, value) => post({ type: 'event', name, data: value }), stop);
     engine.catch((error) => { if (!stopped) stop(error instanceof Error ? error.message : String(error)); });
   } else if (data.type === 'mount') {
-    fs.mount(data.path, data.blob);
+    fs.mount(data.path, data.file instanceof Blob ? data.file : new RemoteFile(data.file));
   } else {
     try {
       const result = await (await engine).call(data.id, data.args);

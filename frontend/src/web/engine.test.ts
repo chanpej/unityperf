@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FrameData } from '../types';
+import { RemoteFile } from './remote';
 import { WebFS } from './webfs';
 import { startEngine, type Engine } from './engine';
 
@@ -51,6 +52,20 @@ describe.skipIf(!built)('网页版解析程序', () => {
     expect(await call('Status')).toMatchObject({ connected: false, retained: count, sourceFile: '/files/1/示例.upac' });
     expect(await read()).toEqual(before);
     expect(events.some(({ name, data }) => name === 'perf:import-progress' && data.fileName === '示例.upac')).toBe(true);
+  }, 60_000);
+
+  it('可以从服务器分段读取', async () => {
+    const count = await call('OpenExample').catch(() => call('FrameCount'));
+    const hierarchy = await call('FrameHierarchy', 3);
+    await call('ExportCapture', '/download/remote.upac');
+    const bytes = new Uint8Array(await fs.take('/download')[0].blob.arrayBuffer());
+    vi.stubGlobal('fetch', async (_: string, { headers }: { headers: { Range: string } }) => {
+      const [from, to] = headers.Range.slice(6).split('-').map(Number);
+      return new Response(bytes.slice(from, to + 1), { status: 206 });
+    });
+    fs.mount('/files/3/remote.upac', new RemoteFile({ url: '/remote', size: bytes.length }));
+    expect(await call('ImportCapture', '/files/3/remote.upac')).toBe(count);
+    expect(await call('FrameHierarchy', 3)).toEqual(hierarchy);
   }, 60_000);
 
   it('损坏的文件和桌面专用功能返回可读的错误', async () => {

@@ -73,17 +73,18 @@ func (p *PerfService) MemorySnapshotLibrary() (MemoryLibrary, error) {
 // an unrelated image from the currently connected game.
 func (p *PerfService) memoryThumbnailLocked(at int64) []byte {
 	best := int64(3000)
-	var image []byte
+	var nearest screenshots.Shot
 	for _, shot := range p.screen.track.Shots {
 		delta := shot.TimeNS/int64(time.Millisecond) - at
 		if delta < 0 {
 			delta = -delta
 		}
-		if delta <= best && len(shot.JPEG) > 0 {
+		if delta <= best && (len(shot.JPEG) > 0 || shot.Load != nil) {
 			best = delta
-			image = shot.JPEG
+			nearest = shot
 		}
 	}
+	image, _ := nearest.Image() // logf would need the lock held here.
 	return image
 }
 

@@ -979,6 +979,15 @@ func (p *PerfService) importUnityData(path string) (int, error) {
 }
 
 func (p *PerfService) importUPAC(path string) (int, error) {
+	file, err := p.readUPAC(path)
+	if err != nil {
+		return 0, err
+	}
+	return p.finishImport(path, file)
+}
+
+// readUPAC returns an archive with decoded frames, whichever kind it holds.
+func (p *PerfService) readUPAC(path string) (upac.File, error) {
 	fileName := filepath.Base(path)
 	last := time.Time{}
 	p.emitImportProgress(fileName, "read", 0, 1, true, &last)
@@ -1003,21 +1012,21 @@ func (p *PerfService) importUPAC(path string) (int, error) {
 		p.emitImportProgress(fileName, "parse", index+1, total, false, &last)
 	})
 	if err != nil {
-		return 0, fmt.Errorf("无法读取 UPAC 存档：%w", err)
+		return upac.File{}, fmt.Errorf("无法读取 UPAC 存档：%w", err)
 	}
 	standalone := len(file.Memory) > 0 || len(file.Screen.Shots) > 0 || len(file.Energy.Samples) > 0 || len(file.GPU.Samples) > 0 || len(file.Logs.Entries) > 0
 	if chunks == 0 || (metadataOnly && standalone) {
-		n, err := p.finishImport(path, file)
+		n := len(file.Frames)
 		p.emitImportProgress(fileName, "parse", n, n, true, &last)
-		return n, err
+		return file, nil
 	}
 	frames, err := replay.finish()
 	if err != nil {
-		return 0, fmt.Errorf("解析 %s 的 PD3U 数据失败：%w", filepath.Ext(path), err)
+		return upac.File{}, fmt.Errorf("解析 %s 的 PD3U 数据失败：%w", filepath.Ext(path), err)
 	}
 	p.emitImportProgress(fileName, "parse", chunks, chunks, true, &last)
 	file.Raw, file.Frames = raw, frames
-	return p.finishImport(path, file)
+	return file, nil
 }
 
 // releaseReplay makes room for the next recording where memory is scarce. The

@@ -78,3 +78,30 @@ func TestOneShotAndExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestWebViewCommand(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "x.upac")
+	call := func(want int, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if code := run(args, strings.NewReader(""), &out); code != want {
+			t.Fatalf("%v = %d: %s", args, code, out.String())
+		}
+		return out.String()
+	}
+	call(1, "web-view", "--path", file)
+	call(2, "web-view")
+	call(2, "web-view", "--path", file, "--other", "1")
+	call(2, "--example", "web-view", "--path", file)
+	call(2, "--read-only", "web-view", "--path", file)
+	call(0, "--example", "export", "--path", file)
+	for _, step := range []struct {
+		args []string
+		want string
+	}{{nil, `"created":true`}, {nil, `"created":false`}, {[]string{"--force"}, `"created":true`}} {
+		if out := call(0, append([]string{"web-view", "--path", file}, step.args...)...); !strings.Contains(out, step.want) {
+			t.Fatal(out)
+		}
+	}
+}
