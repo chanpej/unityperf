@@ -73,6 +73,12 @@ Windows 原生构建同时产出 `bin/unityperf.exe` 和 `bin/unityperf-cli.exe`
 - 含能耗且未含日志的存档使用 UPAC v5，随附离线工具可读取。单独采集的内存缩略图可在导出时取消勾选。USB 和 Wi-Fi 同时连接同一手机时按硬件序列号合并显示。
 - Deep Profile 需要 Unity 2022 Development Build 开启 Deep Profiling Support，未报告支持的 Player 会禁用开关。分配调用栈可以独立开关。
 
+## v0.2.15
+
+- 多轨页的 CPU 面板新增搜索框（Ctrl+F）：输入函数名后显示匹配数，用上下箭头或 Enter / Shift+Enter 逐个跳转，Hierarchy 和 Timeline 都可以用。收起的分支会自动展开，Timeline 会平移或放大到对应采样。只搜索当前选中的帧。
+- Hierarchy 里按住 Alt 左键单击一行，展开它下面的所有层级，再次单击全部收起。
+- 调用树行数很多时不再卡顿，滚动时表头完整固定在顶部。
+
 ## v0.2.14
 
 - 网页版支持多人快速查看同一份录制：在服务器上运行 `unityperf-cli web-view --path <录制或目录>` 解析一次，之后每个人打开时直接读取结果，截图、调用树和内存快照在看到时才下载。开发机上，415 MB、19000 帧的模拟录制打开时间从约 47 秒降到约 0.5 秒。接入方法和对服务器的要求见 [doc/web.md](doc/web.md#多人查看同一份录制)。
