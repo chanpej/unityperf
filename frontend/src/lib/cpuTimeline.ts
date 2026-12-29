@@ -133,6 +133,15 @@ export function zoomToBar(bar: TimelineBar, totalMs: number, minimum = 0): TimeW
   return clampWindow({ startMs: bar.startMs - pad, spanMs }, totalMs, minimum);
 }
 
+/** 让采样看得见：已经看得清就不动，在窗口外就平移到中间，太窄时才放大。 */
+export function revealBar(bar: TimelineBar, win: TimeWindow, plotW: number, totalMs: number, minimum = 0): TimeWindow {
+  const clear = 8;
+  const width = bar.durationMs / win.spanMs * plotW;
+  if (width >= clear && bar.startMs >= win.startMs && barEnd(bar) <= windowEnd(win)) return win;
+  const spanMs = width < clear ? Math.max(MIN_SPAN_MS, bar.durationMs * plotW / 60) : Math.max(win.spanMs, bar.durationMs);
+  return clampWindow({ startMs: bar.startMs + bar.durationMs / 2 - spanMs / 2, spanMs }, totalMs, minimum);
+}
+
 export function wheelZoomFactor(deltaY: number): number {
   if (deltaY === 0) return 1;
   return deltaY > 0 ? ZOOM_OUT : ZOOM_IN;

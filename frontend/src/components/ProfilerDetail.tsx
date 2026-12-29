@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCopy } from 'lucide-react';
 import type { CpuTimelineFrame, FrameData, FrameRange, HeavyProfile, ProfilerModuleId, SampleNode } from '../types';
 import { memoryEditorSummary, memoryMetricAvailable, moduleBreakdown, moduleById, renderingCounters, frameTimeMs, gpuOrFrameMs } from '../lib/profiler';
 import { formatCount, formatFps, formatGCAlloc, formatMB1, formatMs, formatPct, formatProfilerValue } from '../lib/format';
-import { categoryColor, flattenVisible, mergeExpanded, mergeSampleNodes } from '../lib/hierarchy';
+import { categoryColor, expandablePaths, flattenVisible, mergeExpanded, mergeSampleNodes, samplePaths, type FlatSample } from '../lib/hierarchy';
+import { matchAt, stepMatch, type SampleSearch, type SearchStatus } from '../lib/sampleSearch';
 import { copyText } from '../lib/clipboard';
 import { MemorySnapshots } from './MemorySnapshots';
 import { CpuTimeline } from './CpuTimeline';
 import { CpuLeftHeavy } from './CpuLeftHeavy';
+import { SampleSearchBox } from './SampleSearchBox';
 import {
   callstackRatioFromPointer,
   loadCallstackRatio,
@@ -41,16 +43,25 @@ interface Props {
   totalFrames?: number;
 }
 
+const EMPTY_SAMPLES: SampleNode[] = [];
 export type CpuTab = 'hierarchy' | 'timeline' | 'left-heavy';
 type MemTab = 'simple' | 'detailed';
 
 /** 选中帧的模块详情：还原 Unity Profiler 底部面板。 */
-export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], callStacks = false, getTimeline, timelineSelection = -1, timelineFallback, onTimelineSeek, refreshTimeline,
+export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = EMPTY_SAMPLES, callStacks = false, getTimeline, timelineSelection = -1, timelineFallback, onTimelineSeek, refreshTimeline,
   followTimeline = false, getHeavyProfile, heavyRange, onHeavyRange, onTimelineRange, cpuTab: controlledCpuTab, onCpuTabChange, totalFrames = 0 }: Props) {
   const [localCpuTab, setLocalCpuTab] = useState<CpuTab>('hierarchy');
   const cpuTab = controlledCpuTab ?? localCpuTab;
   const setCpuTab = onCpuTabChange ?? setLocalCpuTab;
   const [memTab, setMemTab] = useState<MemTab>('simple');
+  // 搜索内容放在这里，切换帧和视图时都保留。
+  const [query, setQuery] = useState('');
+  const [searchStatus, setSearchStatus] = useState<SearchStatus | null>(null);
+  const searchStep = useRef<SampleSearch['step']['current']>(null);
+  const search = useMemo<SampleSearch>(() => ({ query: query.trim().toLowerCase(), step: searchStep,
+    // 视图可能每次渲染都重新统计，结果相同时不再触发渲染。
+    onStatus: (next) => setSearchStatus((previous) => previous?.count === next?.count && previous?.index === next?.index ? previous : next),
+  }), [query]);
   const mod = moduleById(moduleId);
   const timelineFrame = frame ?? timelineFallback?.frame;
   // 跟随实时时 frame 可能是上一次读到的帧，此时序号必须取同一次读取的序号，否则后端按序号找不到这帧。
@@ -60,6 +71,8 @@ export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], call
     <div className="profiler-detail" data-testid="profiler-detail">
       <div className="profiler-detail-head">
         <h2>{mod.label}</h2>
+        {moduleId === 'cpu' && cpuTab !== 'left-heavy' && <SampleSearchBox query={query} status={search.query ? searchStatus : null}
+          onQuery={setQuery} onStep={(direction) => searchStep.current?.(direction)} />}
         {moduleId === 'cpu' && (
           <div className="profiler-tabs" role="tablist" aria-label="CPU 视图">
             <button type="button" role="tab" aria-selected={cpuTab === 'hierarchy'} className={cpuTab === 'hierarchy' ? 'is-active' : ''} onClick={() => setCpuTab('hierarchy')}>Hierarchy</button>
@@ -78,7 +91,7 @@ export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], call
         {moduleId === 'cpu' && cpuTab === 'timeline' && timelineFrame ? (
           <TimelineDetail frame={timelineFrame} hierarchy={hierarchy} load={getTimeline} seek={onTimelineSeek}
             onVisibleRange={onTimelineRange}
-            index={timelineIndex} refresh={refreshTimeline} follow={followTimeline} totalFrames={totalFrames} />
+            index={timelineIndex} refresh={refreshTimeline} follow={followTimeline} totalFrames={totalFrames} search={search} />
         ) : moduleId === 'memory' && memTab === 'detailed' ? (
           <MemorySnapshots miniGame={miniGame} />
         ) : !frame ? (
@@ -87,8 +100,7 @@ export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], call
           <CpuLeftHeavy range={heavyRange ?? { start: timelineSelection, end: timelineSelection }}
             totalFrames={totalFrames} load={getHeavyProfile} onSelectRange={onHeavyRange} />
         ) : moduleId === 'cpu' && cpuTab === 'hierarchy' && hierarchy.length > 0 ? (
-          <SampleHierarchy nodes={hierarchy} callStacks={callStacks} />
-
+          <SampleHierarchy nodes={hierarchy} callStacks={callStacks} search={search} />
         ) : moduleId === 'memory' ? (
           <MemorySimple frame={frame} />
         ) : moduleId === 'rendering' ? (
@@ -137,7 +149,7 @@ export function ProfilerDetail({ miniGame, moduleId, frame, hierarchy = [], call
 type TimelinePage = { index: number; frameIndex: number; frame?: FrameData; rows: CpuTimelineFrame[] };
 type TimelineTarget = { index: number; frameIndex: number; frame: FrameData; retries: number };
 
-function TimelineDetail({ frame, hierarchy, load, index, refresh, follow = false, seek, totalFrames, onVisibleRange }: {
+function TimelineDetail({ frame, hierarchy, load, index, refresh, follow = false, seek, totalFrames, onVisibleRange, search }: {
   frame: FrameData;
   hierarchy: SampleNode[];
   load?: (index: number, frameIndex: number) => Promise<CpuTimelineFrame[]>;
@@ -146,6 +158,7 @@ function TimelineDetail({ frame, hierarchy, load, index, refresh, follow = false
   follow?: boolean;
   onVisibleRange?: (range: FrameRange | null) => void;
   totalFrames: number;
+  search: SampleSearch;
   seek?: (index: number) => void;
 }) {
   const [loaded, setLoaded] = useState<TimelinePage>();
@@ -291,15 +304,22 @@ function TimelineDetail({ frame, hierarchy, load, index, refresh, follow = false
     })) };
     seek(nextIndex);
   } : undefined;
-  return <CpuTimeline frame={shownFrame} hierarchy={load ? [] : hierarchy} context={context}
-    selectionIndex={shownIndex} onVisibleRange={onVisibleRange} live={follow}
+  return <CpuTimeline frame={shownFrame} hierarchy={load ? EMPTY_SAMPLES : hierarchy} context={context}
+    selectionIndex={shownIndex} onVisibleRange={onVisibleRange} live={follow} search={search}
     onExtend={extend}
     canPageLeft={!!context && shownIndex > context.findIndex((row) => row.selected)}
     canPageRight={!!context && shownIndex + context.length - context.findIndex((row) => row.selected) < totalFrames}
     loadingContext={!!load && context === undefined} onSelectNeighbor={selectNeighbor} />;
 }
 
-function SampleHierarchy({ nodes, callStacks }: { nodes: SampleNode[]; callStacks: boolean }) {
+/** 名称中与搜索匹配的部分加底色。 */
+function SampleName({ name, query }: { name: string; query: string }) {
+  const at = matchAt(name, query);
+  if (at < 0) return <>{name}</>;
+  return <>{name.slice(0, at)}<mark>{name.slice(at, at + query.length)}</mark>{name.slice(at + query.length)}</>;
+}
+
+function SampleHierarchy({ nodes, callStacks, search }: { nodes: SampleNode[]; callStacks: boolean; search: SampleSearch }) {
   const merged = useMemo(() => mergeSampleNodes(nodes), [nodes]);
   const touched = useRef(new Set<string>());
   const expandOpts = { revealCallstacks: callStacks };
@@ -340,6 +360,69 @@ function SampleHierarchy({ nodes, callStacks }: { nodes: SampleNode[]; callStack
     () => metricColumnWidths(METRIC_HEADERS, metricValues),
     [metricValues],
   );
+
+  const { query, step, onStatus } = search;
+  const paths = useMemo(() => samplePaths(merged), [merged]);
+  const matches = useMemo(() => new Set([...paths].filter(([, sample]) => matchAt(sample.name, query) >= 0).map(([path]) => path)), [paths, query]);
+  const matchIndex = useMemo(() => [...matches].indexOf(selected), [matches, selected]);
+  useEffect(() => { onStatus({ count: matches.size, index: matchIndex }); }, [matches, matchIndex, onStatus]);
+  useEffect(() => () => onStatus(null), [onStatus]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [jump, setJump] = useState(0);
+  useEffect(() => {
+    step.current = (direction) => {
+      const target = stepMatch([...paths.keys()], matches, selected, direction);
+      if (target === undefined) return;
+      // 匹配项可能在收起的分支里，先展开它的所有上级。
+      setExpanded((current) => new Set([...current, ...paths.get(target)!.ancestors]));
+      setSelected(target);
+      setJump((count) => count + 1);
+    };
+    return () => { step.current = null; };
+  }, [step, paths, matches, selected]);
+  // 全部展开时可能有几千行，只渲染看得见的部分。行高一致，取自实际渲染结果。
+  const [view, setView] = useState({ top: 0, height: 0, row: 0 });
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const measure = () => {
+      const row = scroll.querySelector('tr[data-sample]')?.getBoundingClientRect().height ?? 0;
+      setView((current) => current.height === scroll.clientHeight && current.row === row ? current : { top: scroll.scrollTop, height: scroll.clientHeight, row });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, []);
+  const partial = rows.length > 200; // 量出行高之前先显示开头的部分。
+  const measured = view.height > 0 && view.row > 0;
+  const firstRow = partial && measured ? Math.max(0, Math.min(rows.length, Math.floor(view.top / view.row)) - 20) : 0;
+  const lastRow = !partial ? rows.length : !measured ? 200 : Math.min(rows.length, Math.ceil((view.top + view.height) / view.row) + 20);
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!jump || !scroll || !view.row) return;
+    const top = rows.findIndex((row) => row.path === selected) * view.row;
+    const height = scroll.clientHeight - (scroll.querySelector('thead')?.getBoundingClientRect().height ?? 0);
+    // 只在看不见时滚动，并留在中间，方便看到前后的采样。
+    if (top < 0 || (top >= scroll.scrollTop && top + view.row <= scroll.scrollTop + height)) return;
+    scroll.scrollTop = top + view.row / 2 - height / 2;
+    const { scrollTop } = scroll;
+    setView((current) => ({ ...current, top: scrollTop }));
+    // 只在跳转时滚动，之后用户可以自由滚动。
+  }, [jump]);
+
+  const toggle = (row: FlatSample, all: boolean) => {
+    const targets = all ? expandablePaths(row.node, row.path) : [row.path];
+    const open = !targets.every((path) => visibleExpanded.has(path));
+    for (const path of targets) touched.current.add(path);
+    setExpanded(() => {
+      const next = new Set(visibleExpanded);
+      for (const path of targets) if (open) next.add(path); else next.delete(path);
+      return next;
+    });
+  };
+
   const selectedRow = rows.find((r) => r.path === selected);
   const stack = selectedRow?.node.callstack ?? [];
   const stackText = stack.join('\n');
@@ -403,7 +486,8 @@ function SampleHierarchy({ nodes, callStacks }: { nodes: SampleNode[]; callStack
       } as React.CSSProperties}
     >
       <div className="hierarchy-pane">
-        <div className="hierarchy-scroll" data-testid="hierarchy-scroll">
+        <div className="hierarchy-scroll" ref={scrollRef} data-testid="hierarchy-scroll"
+          onScroll={(event) => { const { scrollTop } = event.currentTarget; if (partial || view.top !== 0) setView((current) => ({ ...current, top: scrollTop })); }}>
           <table className="profiler-table hierarchy-table" data-testid="hierarchy-table">
             <colgroup>
               <col className="col-overview" />
@@ -433,11 +517,16 @@ function SampleHierarchy({ nodes, callStacks }: { nodes: SampleNode[]; callStack
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, rowIndex) => (
+              {firstRow > 0 && <tr aria-hidden><td className="hierarchy-gap" colSpan={METRIC_HEADERS.length + 1} style={{ height: firstRow * view.row }} /></tr>}
+              {rows.slice(firstRow, lastRow).map((r, offset) => (
                 <tr
                   key={r.path}
+                  data-sample
                   className={selected === r.path ? 'is-selected' : ''}
-                  onClick={() => setSelected(r.path)}
+                  onClick={(event) => {
+                    setSelected(r.path);
+                    if (event.altKey && r.hasChildren) toggle(r, true);
+                  }}
                 >
                   <td className="col-overview">
                     <span className="hierarchy-cell" style={{ paddingLeft: r.depth * 14 }}>
@@ -446,15 +535,10 @@ function SampleHierarchy({ nodes, callStacks }: { nodes: SampleNode[]; callStack
                           type="button"
                           className="hierarchy-toggle"
                           aria-label={visibleExpanded.has(r.path) ? '折叠' : '展开'}
+                          title="按住 Alt 单击，展开或收起下面的所有层级"
                           onClick={(e) => {
                             e.stopPropagation();
-                            touched.current.add(r.path);
-                            setExpanded((cur) => {
-                              const next = new Set(mergeExpanded(cur, merged, touched.current, { revealCallstacks: callStacks }));
-                              if (next.has(r.path)) next.delete(r.path);
-                              else next.add(r.path);
-                              return next;
-                            });
+                            toggle(r, e.altKey);
                           }}
                         >
                           {visibleExpanded.has(r.path) ? '▾' : '▸'}
@@ -463,14 +547,15 @@ function SampleHierarchy({ nodes, callStacks }: { nodes: SampleNode[]; callStack
                         <span className="hierarchy-toggle is-leaf" />
                       )}
                       <span className="swatch" style={{ background: categoryColor(r.node.category, r.node.name) }} />
-                      <span className="hierarchy-name" title={r.node.name}>{r.node.name}</span>
+                      <span className="hierarchy-name" title={r.node.name}><SampleName name={r.node.name} query={query} /></span>
                     </span>
                   </td>
-                  {metricValues[rowIndex].map((value, metricIndex) => (
+                  {metricValues[firstRow + offset].map((value, metricIndex) => (
                     <td key={METRIC_HEADERS[metricIndex]} className="mono col-metric">{value}</td>
                   ))}
                 </tr>
               ))}
+              {lastRow < rows.length && <tr aria-hidden><td className="hierarchy-gap" colSpan={METRIC_HEADERS.length + 1} style={{ height: (rows.length - lastRow) * view.row }} /></tr>}
             </tbody>
           </table>
         </div>

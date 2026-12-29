@@ -680,6 +680,20 @@ body {
   background: rgba(56, 189, 248, 0.1);
 }
 
+.sample-search {
+  display: flex; align-items: center; gap: 4px; margin: 0 10px 0 auto; padding: 0 4px 0 8px; height: 26px;
+  border: 1px solid #d5dae2; border-radius: 7px; background: #fff; color: #656b77; min-width: 0;
+}
+.sample-search:focus-within { border-color: #1265cd; }
+.sample-search input { width: 170px; min-width: 60px; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; font-size: 12px; }
+.sample-search input:focus { color: #1f2733; }
+.sample-search input:focus-visible { outline: none; }
+.sample-search-count { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sample-search-count.is-none { color: #b42318; }
+.sample-search button { flex: none; display: inline-flex; padding: 3px; border: 0; border-radius: 5px; background: transparent; color: #344154; cursor: pointer; }
+.sample-search button:hover:not(:disabled) { background: #e8edf4; }
+.sample-search button:disabled { opacity: 0.35; cursor: default; }
+.hierarchy-name mark { background: #ffe28a; color: inherit; border-radius: 2px; }
 .profiler-table {
   width: 100%;
   border-collapse: collapse;
@@ -815,8 +829,8 @@ body {
 .hierarchy-table td {
   white-space: nowrap;
 }
+.hierarchy-table .hierarchy-gap { padding: 0; border: 0; }
 .hierarchy-table .col-overview {
-  position: relative;
   min-width: var(--overview-w);
   overflow: hidden;
 }

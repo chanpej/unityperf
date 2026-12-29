@@ -458,6 +458,8 @@ export function ProfilerView({ suspended = false, focus, overview, revision, min
               <dt>左键单击或拖动</dt><dd>选帧或连续查看帧</dd>
               <dt>Shift + 左键拖动</dt><dd>框选 Left Heavy 帧范围</dd>
               <dt>拖动 / 双击纵轴</dt><dd>调整上限 / 恢复自动比例</dd>
+              <dt>Ctrl + F</dt><dd>在下方调用树里搜索函数</dd>
+              <dt>Alt + 左键单击</dt><dd>展开或收起 Hierarchy 该行下的所有层级</dd>
               <dt>单击 / 拖动图例</dt><dd>切换分类 / 调整堆叠顺序</dd>
             </dl>
           </PopoverButton>

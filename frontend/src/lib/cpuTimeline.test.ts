@@ -23,6 +23,7 @@ import {
   xFromMs,
   zoomToBar,
   zoomWindow,
+  revealBar,
 } from './cpuTimeline';
 
 const tree: SampleNode[] = [
@@ -215,5 +216,18 @@ describe('hitTest / ticks', () => {
   it('布局高度随嵌套层数增加', () => {
     const { threads } = layoutTimeline(tree, null);
     expect(layoutHeight(threads)).toBeGreaterThan(RULER_H + BAR_H);
+  });
+});
+
+describe('revealBar', () => {
+  const bar = (startMs: number, durationMs: number) => ({ startMs, durationMs }) as Parameters<typeof revealBar>[0];
+  it('看得清时不动，窗口外平移，太窄时放大', () => {
+    const win = { startMs: 0, spanMs: 10 };
+    expect(revealBar(bar(2, 1), win, 1000, 100)).toBe(win);
+    expect(revealBar(bar(50, 2), win, 1000, 100)).toEqual({ startMs: 46, spanMs: 10 });
+    const zoomed = revealBar(bar(5, 0.06), win, 1000, 100);
+    expect(zoomed.spanMs).toBeCloseTo(1);
+    expect(zoomed.startMs).toBeCloseTo(4.53);
+    expect(revealBar(bar(99, 1), win, 1000, 100)).toEqual({ startMs: 90, spanMs: 10 });
   });
 });

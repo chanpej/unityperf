@@ -26,6 +26,26 @@ export function flattenVisible(nodes: SampleNode[], expanded: Set<string>, prefi
   return out;
 }
 
+/** 全部采样的路径，按完全展开时的显示顺序，ancestors 从根开始。同名路径只列一次。 */
+export function samplePaths(nodes: SampleNode[]): Map<string, { name: string; ancestors: string[] }> {
+  const all = new Map<string, { name: string; ancestors: string[] }>();
+  const walk = (list: SampleNode[], prefix: string, ancestors: string[]) => {
+    for (const node of list) {
+      const path = samplePath(prefix, node.name);
+      if (!all.has(path)) all.set(path, { name: node.name, ancestors });
+      if (node.children?.length) walk(node.children, path, [...ancestors, path]);
+    }
+  };
+  walk(nodes, '', []);
+  return all;
+}
+
+/** path 处的采样及其下所有可展开的路径。 */
+export function expandablePaths(node: SampleNode, path: string): string[] {
+  if (!node.children?.length) return [];
+  return [path, ...node.children.flatMap((child) => expandablePaths(child, samplePath(path, child.name)))];
+}
+
 /** 默认展开前 maxDepth 层，对齐 Unity Hierarchy 初始展开根节点。 */
 export function defaultExpanded(nodes: SampleNode[], maxDepth = 2): Set<string> {
   const set = new Set<string>();

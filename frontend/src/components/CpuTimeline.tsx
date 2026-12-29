@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react';
 import type { CpuThreadSamples, CpuTimelineFrame, FrameData, FrameRange, SampleNode } from '../types';
 import { copyText } from '../lib/clipboard';
 import { formatMs } from '../lib/format';
+import { matchAt, stepMatch, type SampleSearch } from '../lib/sampleSearch';
 import {
   barChain,
   barText,
@@ -24,6 +25,7 @@ import {
   panDeltaFromPixels,
   panWindow,
   projectSample,
+  revealBar,
   threadHeight,
   THREAD_GAP,
   timeTicks,
@@ -50,6 +52,7 @@ interface Props {
   canPageRight?: boolean;
   onExtend?: (edge: CpuTimelineFrame, direction: -1 | 1) => void;
   onSelectNeighbor?: (frame: CpuTimelineFrame) => void;
+  search?: SampleSearch;
 }
 
 const RULER = '#656b77';
@@ -92,7 +95,7 @@ function drawUnityLabel(ctx: CanvasRenderingContext2D, bar: TimelineBar, left: n
  * Unity Profiler 2022 CPU Timeline：线程泳道 + 嵌套采样条。
  * 滚轮缩放（锚在指针），中键拖拽平移，单击选中，双击放大到该采样。
  */
-export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_CONTEXT, loadingContext = false, onSelectNeighbor, onExtend, canPageLeft, canPageRight, selectionIndex = -1, onVisibleRange, live = false }: Props) {
+export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_CONTEXT, loadingContext = false, onSelectNeighbor, onExtend, canPageLeft, canPageRight, selectionIndex = -1, onVisibleRange, live = false, search }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const currentFrame = context.find((candidate) => candidate.selected);
@@ -209,6 +212,34 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     return null;
   }, [current.threads, selected]);
 
+  // 只搜索当前帧：灰色的相邻帧要先切换过去才能选中。
+  const query = search?.query ?? '';
+  const step = search?.step;
+  const onStatus = search?.onStatus;
+  const searchable = useMemo(() => new Map((query ? current.threads : []).flatMap((thread) =>
+    [...thread.bars].sort((a, b) => a.startMs - b.startMs || a.depth - b.depth).map((bar) => [bar.id, bar] as const))), [current.threads, query]);
+  const matches = useMemo(() => new Set([...searchable.values()].filter((bar) => matchAt(bar.name, query) >= 0).map((bar) => bar.id)), [searchable, query]);
+  const matchIndex = useMemo(() => [...matches].indexOf(selected), [matches, selected]);
+  useEffect(() => { onStatus?.({ count: matches.size, index: matchIndex }); }, [matches, matchIndex, onStatus]);
+  useEffect(() => () => onStatus?.(null), [onStatus]);
+  const [jump, setJump] = useState(0);
+  useEffect(() => {
+    if (!step) return;
+    step.current = (direction) => {
+      const bar = searchable.get(stepMatch([...searchable.keys()], matches, selected, direction) ?? '');
+      if (!bar) return;
+      setSelected(bar.id);
+      setPointer(null);
+      setVisibleDepths((depths) => {
+        const thread = current.threads.find((candidate) => candidate.bars.includes(bar));
+        return thread && (depths[thread.id] ?? Infinity) < bar.depth ? { ...depths, [thread.id]: bar.depth } : depths;
+      });
+      setWin((cur) => revealBar(bar, cur, plotW(), layout.totalMs, layout.startMs));
+      setJump((count) => count + 1);
+    };
+    return () => { step.current = null; };
+  }, [step, searchable, matches, selected, current.threads, layout.totalMs, layout.startMs]);
+
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
@@ -287,7 +318,8 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         const bw = bounds.right - bounds.left;
         const by = barY(top, bar.depth);
         ctx.fillStyle = bar.color;
-        ctx.globalAlpha = bar.ghost ? 0.3 : 1;
+        // 搜索时淡化不匹配的采样。
+        ctx.globalAlpha = (bar.ghost ? 0.3 : 1) * (query && matchAt(bar.name, query) < 0 ? 0.25 : 1);
         ctx.fillRect(bx, by, bw, BAR_H);
         if (bar.id === selected) {
           ctx.strokeStyle = SELECT;
@@ -353,7 +385,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         }
       }
     }
-  }, [context, visibleThreads, selected, labelStyle]);
+  }, [context, visibleThreads, selected, labelStyle, query]);
 
   useLayoutEffect(() => {
     draw();
@@ -427,7 +459,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     if (!wrap || !target || !plotHeight) return;
     if (target.to > wrap.scrollTop + plotHeight) wrap.scrollTop = target.to - plotHeight;
     if (target.from < wrap.scrollTop) wrap.scrollTop = target.from;
-  }, [selected, plotHeight]);
+  }, [selected, plotHeight, jump]);
 
   const neighborAt = (clientX: number) => {
     const wrap = wrapRef.current;
