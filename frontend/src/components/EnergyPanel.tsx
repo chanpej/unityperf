@@ -3,6 +3,7 @@ import { useChartHeight } from './useChartHeight';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { FrameRange } from '../types';
+import { chartColors, useTheme } from '../lib/theme';
 import { BatteryCharging, Play, RefreshCw, Square } from 'lucide-react';
 import { TrackMenu, type TrackTone } from './TrackMenu';
 
@@ -193,6 +194,7 @@ export interface ChartSpec {
 
 export function EnergyChart({ start, count, selected, range, onRange, onSelect, onWheel, view, origin, metric, sampleIndex, onSampleSelect, follow = false, spec }:
   Omit<EnergyPanelProps, 'api' | 'chartHost' | 'controlHost'> & { spec?: ChartSpec; view?: EnergyWindow; origin: number; metric: number; sampleIndex: number | null; onSampleSelect: (index:number)=>void }) {
+  const colors = chartColors[useTheme()];
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ pointer: number; anchor: number; range: boolean } | null>(null);
   const android = view?.source === 'android-battery';
@@ -231,9 +233,9 @@ export function EnergyChart({ start, count, selected, range, onRange, onSelect, 
       ctx.font = '10px sans-serif';
       for (const fraction of [0, 0.5, 1]) {
         const y = bottom - fraction * (bottom-top);
-        ctx.fillStyle = '#656b77';
+        ctx.fillStyle = colors.label;
         ctx.fillText(score(scale*fraction), 3, y+3, Y_AXIS_WIDTH-5);
-        ctx.fillStyle = '#e0e3e9';
+        ctx.fillStyle = colors.grid;
         ctx.fillRect(Y_AXIS_WIDTH, y, plotWidth, 1);
       }
       ctx.save();ctx.beginPath();ctx.rect(Y_AXIS_WIDTH,0,plotWidth,height);ctx.clip();
@@ -259,17 +261,17 @@ export function EnergyChart({ start, count, selected, range, onRange, onSelect, 
       }
       if(cursor !== null && cursor >= 0 && cursor < columns){
         const x=Y_AXIS_WIDTH+(cursor+0.5)*dx;
-        ctx.fillStyle='#d8e4fc';ctx.fillRect(x,0,1,height);
+        ctx.fillStyle=colors.sampleCursor;ctx.fillRect(x,0,1,height);
         const text=current?.values[metric] == null ? '无样本' : score(current.values[metric]);
         const labelWidth=ctx.measureText(text).width+8;
         const left=x+labelWidth+4<=width ? x+3 : Math.max(Y_AXIS_WIDTH,x-labelWidth-3);
-        ctx.fillStyle='#182534';ctx.fillRect(left,0,labelWidth,16);
+        ctx.fillStyle=colors.tag;ctx.fillRect(left,0,labelWidth,16);
         ctx.fillStyle='#ffffff';ctx.fillText(text,left+4,12);
       }
       ctx.restore();
     }
     paint(); const obs=new ResizeObserver(paint);obs.observe(el);return ()=>obs.disconnect();
-  }, [view, start,count,origin,metric,selected,range,cursor,current]);
+  }, [view, start,count,origin,metric,selected,range,cursor,current,colors]);
   useEffect(() => {
     const el = canvas.current;
     if (!el || standalone) return;

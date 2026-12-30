@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { CpuThreadSamples, CpuTimelineFrame, FrameData, FrameRange, SampleNode } from '../types';
+import { chartColors, useTheme } from '../lib/theme';
 import { copyText } from '../lib/clipboard';
 import { formatMs } from '../lib/format';
 import { matchAt, stepMatch, type SampleSearch } from '../lib/sampleSearch';
@@ -55,12 +56,7 @@ interface Props {
   search?: SampleSearch;
 }
 
-const RULER = '#656b77';
 const GRID = 'rgba(148, 163, 184, 0.16)';
-const SELECT = '#1265cd';
-const LABEL_BG = '#f7f8fa';
-const PLOT_BG = '#ffffff';
-const THREAD_BG = '#f4f6f9';
 const EMPTY_CONTEXT: CpuTimelineFrame[] = [];
 const labelStyleKey = 'upa.cpuTimeline.labelStyle';
 /** 单行提示框的高度。 */
@@ -96,6 +92,7 @@ function drawUnityLabel(ctx: CanvasRenderingContext2D, bar: TimelineBar, left: n
  * 滚轮缩放（锚在指针），中键拖拽平移，单击选中，双击放大到该采样。
  */
 export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_CONTEXT, loadingContext = false, onSelectNeighbor, onExtend, canPageLeft, canPageRight, selectionIndex = -1, onVisibleRange, live = false, search }: Props) {
+  const colors = chartColors[useTheme()];
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const currentFrame = context.find((candidate) => candidate.selected);
@@ -262,16 +259,16 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     const plotW = Math.max(1, w - THREAD_LABEL_W);
     const cur = winRef.current;
 
-    ctx.fillStyle = PLOT_BG;
+    ctx.fillStyle = colors.surface;
     ctx.fillRect(THREAD_LABEL_W, 0, plotW, contentH);
-    ctx.fillStyle = LABEL_BG;
+    ctx.fillStyle = colors.gutter;
     ctx.fillRect(0, 0, THREAD_LABEL_W, contentH);
 
     ctx.strokeStyle = GRID;
     ctx.lineWidth = 1;
     const ticks = timeTicks(cur, plotW);
     ctx.font = '10px Menlo, Consolas, monospace';
-    ctx.fillStyle = RULER;
+    ctx.fillStyle = colors.label;
     ctx.textBaseline = 'middle';
     for (const tick of ticks) {
       const x = THREAD_LABEL_W + xFromMs(tick.ms, plotW, cur);
@@ -282,9 +279,9 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
       ctx.stroke();
       ctx.fillText(tick.label, x + 4, RULER_H / 2);
     }
-    ctx.fillStyle = LABEL_BG;
+    ctx.fillStyle = colors.gutter;
     ctx.fillRect(0, 0, THREAD_LABEL_W, RULER_H);
-    ctx.strokeStyle = '#dde1e7';
+    ctx.strokeStyle = colors.line;
     ctx.beginPath();
     ctx.moveTo(0, RULER_H + 0.5);
     ctx.lineTo(w, RULER_H + 0.5);
@@ -297,10 +294,10 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
     visibleThreads.forEach((th, ti) => {
       const h = threadHeight(th.maxDepth);
       if (ti % 2 === 0) {
-        ctx.fillStyle = THREAD_BG;
+        ctx.fillStyle = colors.band;
         ctx.fillRect(THREAD_LABEL_W, top, plotW, h);
       }
-      ctx.fillStyle = '#505968';
+      ctx.fillStyle = colors.text;
       ctx.font = '11px Inter, Segoe UI, system-ui, sans-serif';
       ctx.save();
       ctx.beginPath();
@@ -322,7 +319,7 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         ctx.globalAlpha = (bar.ghost ? 0.3 : 1) * (query && matchAt(bar.name, query) < 0 ? 0.25 : 1);
         ctx.fillRect(bx, by, bw, BAR_H);
         if (bar.id === selected) {
-          ctx.strokeStyle = SELECT;
+          ctx.strokeStyle = colors.select;
           ctx.lineWidth = 1.5;
           ctx.strokeRect(bx + 0.5, by + 0.5, Math.max(0, bw - 1), BAR_H - 1);
         }
@@ -378,14 +375,14 @@ export function CpuTimeline({ frame, hierarchy, threadSamples, context = EMPTY_C
         ctx.lineTo(x + 0.5, contentH);
         ctx.stroke();
         if (x > THREAD_LABEL_W && w - x >= 55) {
-          ctx.fillStyle = PLOT_BG;
+          ctx.fillStyle = colors.surface;
           ctx.fillRect(x + 2, 1, 52, RULER_H - 2);
-          ctx.fillStyle = '#344154';
+          ctx.fillStyle = colors.strong;
           ctx.fillText(`#${boundary.frameIndex}`, x + 5, RULER_H / 2);
         }
       }
     }
-  }, [context, visibleThreads, selected, labelStyle, query]);
+  }, [context, visibleThreads, selected, labelStyle, query, colors]);
 
   useLayoutEffect(() => {
     draw();

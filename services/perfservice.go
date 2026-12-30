@@ -138,6 +138,7 @@ type PerfService struct {
 	exportSessionID   string
 	savedData         recordedData
 	updateCancel      context.CancelFunc
+	restartPath       string // Set by RestartApp: start this program after quitting.
 	spoolDir          string // Empty means the system's temporary folder.
 	rescueDir         string // Empty means the user's documents.
 	chipMu            sync.Mutex

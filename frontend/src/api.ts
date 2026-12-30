@@ -55,11 +55,13 @@ export const api = {
   returnToLive: (): Promise<void> => PerfService.ReturnToLive(),
   setRecording: (on: boolean): Promise<void> => PerfService.SetRecording(on),
   capturePSS: () => PerfService.CaptureAndroidMemory(),
+  setDarkWindow: (dark: boolean): Promise<void> => PerfService.SetDarkWindow(dark),
   showMemoryWindow: () => PerfService.ShowMemoryWindow(),
   update: {
     check: () => PerfService.CheckUpdate(),
     install: () => PerfService.InstallUpdate(),
     cancel: () => PerfService.CancelUpdate(),
+    restart: (discardUnsaved: boolean) => PerfService.RestartApp(discardUnsaved),
     onProgress: (handler: (progress: UpdateProgressEvent) => void): (() => void) =>
       Events.On('perf:update-progress', (ev: { data: UpdateProgressEvent }) => handler(ev.data)),
   },

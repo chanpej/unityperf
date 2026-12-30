@@ -100,8 +100,8 @@ export function NativeRenderDocMesh({event, action}: {event: MeshEvent; action: 
       </tbody></table>
     </div> : path ? <div className="rdn-wire">
       <svg viewBox={box} role="img" aria-label={'事件 ' + event.eventId + ' 的顶点输出线框'}>
-        <rect x="0" y="0" width="1000" height="1000" fill="#f0f6ff" stroke="#adc3dc" vectorEffect="non-scaling-stroke"/>
-        <path d="M0 500H1000M500 0V1000" stroke="#ccd5e4" fill="none" strokeDasharray="8 8" strokeWidth={2}/>
+        <rect x="0" y="0" width="1000" height="1000" className="rdn-wire-area" vectorEffect="non-scaling-stroke"/>
+        <path d="M0 500H1000M500 0V1000" className="rdn-wire-axis" strokeDasharray="8 8" strokeWidth={2}/>
         <path d={path} stroke="currentColor" strokeWidth={1.6} vectorEffect="non-scaling-stroke" fill="none"/>
       </svg>
     </div> : <div className="rdv-empty">{path === null ? '当前拓扑暂不支持线框，请切换至坐标表。' : '此范围没有可见的线段。'}</div>}

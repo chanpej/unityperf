@@ -8,12 +8,12 @@
 .connect-main strong{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .connect-main small{font-size:12.5px;color:var(--text-dim)}
 .connect-page .btn{flex:none;gap:6px;white-space:nowrap}
-.connect-badge{flex:none;padding:2px 9px;border-radius:7px;background:#eef1f5;color:#525a66;font-size:12px}
-.connect-current{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:14px;background:#f6f7f9}
+.connect-badge{flex:none;padding:2px 9px;border-radius:7px;background:var(--track);color:var(--text-mid);font-size:12px}
+.connect-current{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:14px;background:var(--subtle)}
 .connect-current .conn-dot{flex:none}
-.connect-current .btn{color:#b3362f}
+.connect-current .btn{color:var(--danger-ink)}
 .connect-empty,.connect-note{margin:0;padding:18px 2px;color:var(--text-dim);font-size:13px;line-height:1.6}
-.connect-note{padding:10px 2px;color:#9a5b0c}
+.connect-note{padding:10px 2px;color:var(--warn-ink)}
 .connect-addresses{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 2px 0;font-size:12.5px;color:var(--text-dim)}
 .connect-more{padding-top:12px;font-size:13px}
 .connect-more summary{width:fit-content;cursor:pointer;color:var(--text-dim)}
@@ -21,5 +21,5 @@
 .connect-more form{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding-top:11px}
 .connect-more .input{width:270px}
 .connect-more form span{font-size:12.5px;color:var(--text-dim)}
-.connect-more form span[role=alert]{color:#b3362f}
+.connect-more form span[role=alert]{color:var(--danger-ink)}
 .connect-manual{padding-top:0}

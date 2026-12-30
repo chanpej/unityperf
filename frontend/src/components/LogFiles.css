@@ -19,7 +19,7 @@
 .logfiles th:nth-child(3) { width:177px; }
 .logfiles th:nth-child(4) { width:98px; }
 .logfiles th:nth-child(5) { width:108px; }
-.logfiles td { height:46px; border-bottom:1px solid #e8ebf1; }
+.logfiles td { height:46px; border-bottom:1px solid var(--hairline); }
 .logfiles td:first-child,.logfiles th:first-child { text-align:center; }
 .logfiles :is(td,th):nth-child(4){text-align:right}
 .logfiles td:last-child .detail-link{margin:auto}

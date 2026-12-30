@@ -9,6 +9,8 @@ export interface UpdateAPI {
   check: () => Promise<UpdateInfo>;
   install: () => Promise<UpdateInfo>;
   cancel: () => Promise<void>;
+  /** 退出并重新打开软件。discardUnsaved 为 false 时，有未保存的录制会拒绝。 */
+  restart: (discardUnsaved: boolean) => Promise<void>;
   onProgress: (handler: (progress: UpdateProgressEvent) => void) => () => void;
 }
 
@@ -20,7 +22,7 @@ interface Props {
   unsaved: boolean;
 }
 
-type Phase = 'idle' | 'checking' | 'ready' | 'downloading' | 'installed' | 'error';
+type Phase = 'idle' | 'checking' | 'ready' | 'downloading' | 'installed' | 'restarting' | 'error';
 
 const STARTUP_DELAY_MS = 2500;
 const megabytes = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
@@ -45,7 +47,7 @@ export function UpdateWindow({ api, request, unsaved }: Props) {
 
   const check = useCallback(async (manual: boolean) => {
     // 下载中再点「检查更新」只是重新显示窗口。
-    if (phaseRef.current === 'downloading' || phaseRef.current === 'checking') {
+    if (phaseRef.current === 'downloading' || phaseRef.current === 'checking' || phaseRef.current === 'restarting') {
       if (manual) setOpen(true);
       return;
     }
@@ -101,6 +103,18 @@ export function UpdateWindow({ api, request, unsaved }: Props) {
     }
   };
 
+  const restart = async () => {
+    setPhase('restarting');
+    setError('');
+    try {
+      await api.restart(unsaved);
+    } catch (reason) {
+      if (!mounted.current) return;
+      setError(formatErrorMessage(reason));
+      setPhase('installed');
+    }
+  };
+
   const downloading = phase === 'downloading';
   const percent = progress.total > 0 ? Math.min(100, Math.floor(progress.received / progress.total * 100)) : null;
   const available = phase === 'ready' && info?.state === 'available';
@@ -117,9 +131,10 @@ export function UpdateWindow({ api, request, unsaved }: Props) {
 
         {phase === 'checking' && <p className="update-state" role="status"><Loader2 size={16} className="progress-popup-spin" aria-hidden />正在检查更新…</p>}
         {phase === 'ready' && info?.state === 'latest' && <p className="update-state is-good" role="status"><CheckCircle2 size={16} aria-hidden />已经是最新版本</p>}
-        {phase === 'installed' && <p className="update-state is-good" role="status"><CheckCircle2 size={16} aria-hidden />v{info?.latest} 已安装，关闭并重新打开软件后生效</p>}
+        {phase === 'installed' && <p className="update-state is-good" role="status"><CheckCircle2 size={16} aria-hidden />v{info?.latest} 已安装，重启软件后生效</p>}
+        {phase === 'restarting' && <p className="update-state" role="status"><Loader2 size={16} className="progress-popup-spin" aria-hidden />正在重启…</p>}
         {phase === 'installed' && unsaved && <p className="update-state is-warn" role="alert"><CircleAlert size={16} aria-hidden />当前录制还没保存，重启会丢失，请先保存</p>}
-        {phase === 'error' && <p className="update-state is-bad" role="alert"><CircleAlert size={16} aria-hidden />{error}</p>}
+        {(phase === 'error' || (phase === 'installed' && error && !unsaved)) && <p className="update-state is-bad" role="alert"><CircleAlert size={16} aria-hidden />{error}</p>}
 
         {downloading && <div className="update-download">
           <div className="progress-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
@@ -143,10 +158,14 @@ export function UpdateWindow({ api, request, unsaved }: Props) {
           </> : available ? <>
             <button type="button" className="btn" onClick={() => setOpen(false)}>以后再说</button>
             <button type="button" className="btn primary" autoFocus onClick={() => void install()}>立即更新</button>
+          </> : phase === 'installed' ? <>
+            <button type="button" className="btn" autoFocus={unsaved} onClick={() => setOpen(false)}>稍后重启</button>
+            {/* 有未保存的录制时，默认焦点和主按钮样式都不放在会丢数据的操作上。 */}
+            <button type="button" className={unsaved ? 'btn update-discard' : 'btn primary'} autoFocus={!unsaved} onClick={() => void restart()}>{unsaved ? '不保存，立即重启' : '立即重启'}</button>
           </> : phase === 'error' ? <>
             <button type="button" className="btn" onClick={() => setOpen(false)}>关闭</button>
             <button type="button" className="btn primary" autoFocus onClick={() => void (info?.state === 'available' ? install() : check(true))}>重试</button>
-          </> : phase !== 'checking' && <button type="button" className="btn primary" autoFocus onClick={() => setOpen(false)}>确定</button>}
+          </> : phase !== 'checking' && phase !== 'restarting' && <button type="button" className="btn primary" autoFocus onClick={() => setOpen(false)}>确定</button>}
         </div>
       </div>
     </AppDialog>

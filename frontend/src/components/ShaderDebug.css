@@ -31,7 +31,7 @@
 .usd-nav input[type=range] { min-width:90px; flex:1; accent-color:var(--accent); }
 .usd-nav strong { color:var(--accent); font:600 12px var(--mono); }
 .usd-note { margin:0; padding:10px 14px; background:var(--soft); line-height:1.55; overflow-wrap:anywhere; }
-.usd-note[role=alert] { color:#a7411d; background:#fff5eb; }
+.usd-note[role=alert] { color:var(--warn-ink); background:var(--warn-soft); }
 .usd-note .btn { margin-left:10px; }
 .usd-content { flex:1; min-height:205px; display:grid; grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr); }
 .usd-content section { min-height:0; min-width:0; display:flex; flex-direction:column; }

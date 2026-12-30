@@ -20,13 +20,13 @@
 .px-results table { width:100%; border-spacing:0; text-align:left; font-size:12px; user-select:text; }
 .px-results th { position:sticky; top:0; background:var(--bg-panel); font-weight:550; }
 .px-results :is(th,td) { padding:9px 10px; border-bottom:var(--line); }
-.px-results tr:hover { background:#f9fbff; }
+.px-results tr:hover { background:var(--row-hover); }
 .px-results td:first-child { min-width:132px; max-width:210px; overflow-wrap:anywhere; }
 .px-results td:last-child { width:82px; }
 .px-results td strong { display:inline-block; margin-right:4px; color:var(--text); }
 .px-results td small { display:block; margin-top:2px; }
 .px-value { min-width:102px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.px-value i { display:inline-block; width:12px; height:12px; vertical-align:-2px; margin-right:5px; border-radius:3px; border:1px solid #17203322; }
+.px-value i { display:inline-block; width:12px; height:12px; vertical-align:-2px; margin-right:5px; border-radius:3px; border:1px solid var(--pop-line); }
 .px-missing { color:var(--text-dim); }
 .px-results .detail-link { font-size:12px; white-space:nowrap; padding:4px 0; gap:3px; color:var(--accent); }
 .px-results .detail-link:hover { text-decoration:underline; }

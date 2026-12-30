@@ -460,6 +460,14 @@ export function RenderDocTools(): $CancellablePromise<$models.RenderDocPaths> {
 }
 
 /**
+ * RestartApp quits, and main starts the program again once everything is shut
+ * down. Both at once would compete for the phone's connection.
+ */
+export function RestartApp(discardUnsaved: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2878104122, discardUnsaved);
+}
+
+/**
  * ReturnToLive 退出回放，保留已有的 Player 连接或监听，等待新的实时帧。
  */
 export function ReturnToLive(): $CancellablePromise<void> {
@@ -490,6 +498,13 @@ export function SetCallStacks(on: boolean): $CancellablePromise<void> {
  */
 export function SetConnectPhoneIP(value: string): $CancellablePromise<void> {
     return $Call.ByID(237191523, value);
+}
+
+/**
+ * SetDarkWindow matches the native windows to the page's theme.
+ */
+export function SetDarkWindow(dark: boolean): $CancellablePromise<void> {
+    return $Call.ByID(371770060, dark);
 }
 
 /**

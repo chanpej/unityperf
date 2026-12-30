@@ -53,7 +53,7 @@
   gap:14px;
   width:100%;
   border:0;
-  border-bottom:1px solid #e9ecf1;
+  border-bottom:1px solid var(--hairline);
   background:none;
   padding:0 16px;
 }
@@ -92,7 +92,9 @@ button.rdn-entry { position:absolute; top:0; left:0; line-height:1.28; }
   flex:1;
   color:var(--accent);
 }
-.rdn-wire svg { max-height:100%; max-width:100%; aspect-ratio:1; height:100%; background:#fff; outline:var(--line); }
+.rdn-wire-area { fill:var(--soft); stroke:var(--soft-hover-line); }
+.rdn-wire-axis { fill:none; stroke:var(--gridline); }
+.rdn-wire svg { max-height:100%; max-width:100%; aspect-ratio:1; height:100%; background:var(--surface); outline:var(--line); }
 .rdn-stats { padding:18px 22px; }
 .rdn-stats h2 { font-size:16px; font-weight:625; }
 .rdn-stats h3 { margin:22px 0 10px; font-size:14px; font-weight:600; }

@@ -9,7 +9,7 @@ const latest = { ...available, state: 'latest', latest: '0.2.8', notes: [] } as 
 function fake(over: Partial<UpdateAPI> = {}) {
   let report: (progress: UpdateProgressEvent) => void = () => {};
   const off = vi.fn();
-  const api: UpdateAPI = { check: vi.fn(async () => available), install: vi.fn(() => new Promise<UpdateInfo>(() => {})), cancel: vi.fn(async () => {}),
+  const api: UpdateAPI = { check: vi.fn(async () => available), install: vi.fn(() => new Promise<UpdateInfo>(() => {})), cancel: vi.fn(async () => {}), restart: vi.fn(async () => {}),
     onProgress: vi.fn((handler) => { report = handler; return off; }), ...over };
   return { api, off, report: (progress: UpdateProgressEvent) => act(() => report(progress)) };
 }
@@ -62,7 +62,7 @@ it('下载时显示进度，可转到后台，完成后提醒重启和保存', a
   expect(api.check).toHaveBeenCalledOnce();
   await click('后台下载');
   await act(async () => finish({ ...available, state: 'installed', notes: [] }));
-  expect(screen.getByRole('dialog')).toHaveTextContent('v0.2.9 已安装，关闭并重新打开软件后生效');
+  expect(screen.getByRole('dialog')).toHaveTextContent('v0.2.9 已安装，重启软件后生效');
   expect(screen.getByRole('alert')).toHaveTextContent('录制还没保存');
   expect(screen.getByRole('dialog')).toHaveTextContent('导出更快');
   expect(off).toHaveBeenCalledOnce();
@@ -80,4 +80,42 @@ it('取消后可以重新更新，失败时说明原因并能重试', async () =
   await click('重试');
   expect(screen.getByRole('status')).toHaveTextContent('已安装');
   expect(install).toHaveBeenCalledTimes(3);
+});
+
+const installed = { ...available, state: 'installed' } as UpdateInfo;
+
+it('安装后可以立即重启或稍后重启', async () => {
+  const { api } = fake({ check: vi.fn(async () => installed), restart: vi.fn(() => new Promise<void>(() => {})) });
+  const view = render(<UpdateWindow api={api} request={1} unsaved={false} />);
+  await settle();
+  await click('稍后重启');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.restart).not.toHaveBeenCalled();
+  view.rerender(<UpdateWindow api={api} request={2} unsaved={false} />);
+  await settle();
+  expect(screen.getByRole('button', { name: '立即重启' })).toHaveFocus();
+  await click('立即重启');
+  expect(api.restart).toHaveBeenCalledWith(false);
+  expect(screen.getByRole('status')).toHaveTextContent('正在重启');
+  expect(screen.queryByRole('button', { name: '立即重启' })).toBeNull();
+});
+
+it('有未保存的录制时要明确选择不保存，默认停在稍后重启', async () => {
+  const { api } = fake({ check: vi.fn(async () => installed) });
+  render(<UpdateWindow api={api} request={1} unsaved />);
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('录制还没保存');
+  expect(screen.getByRole('button', { name: '稍后重启' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: '立即重启' })).toBeNull();
+  await click('不保存，立即重启');
+  expect(api.restart).toHaveBeenCalledWith(true);
+});
+
+it('重启失败时说明原因，可以再试', async () => {
+  const { api } = fake({ check: vi.fn(async () => installed), restart: vi.fn(async () => { throw new Error('当前录制还没保存，请先保存'); }) });
+  render(<UpdateWindow api={api} request={1} unsaved={false} />);
+  await settle();
+  await click('立即重启');
+  expect(screen.getByRole('alert')).toHaveTextContent('请先保存');
+  expect(screen.getByRole('button', { name: '立即重启' })).toBeInTheDocument();
 });

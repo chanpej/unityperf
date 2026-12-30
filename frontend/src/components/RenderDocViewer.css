@@ -78,7 +78,7 @@
   min-height:0;
   min-width:0;
   overflow:auto;
-  background:repeating-conic-gradient(#eceef2 0% 25%,#f5f6f8 0% 50%) 0/20px 20px;
+  background:repeating-conic-gradient(var(--checker-a) 0% 25%,var(--subtle) 0% 50%) 0/20px 20px;
   border-block:var(--line);
 }
 .rdv-image img { flex:none; margin:auto; display:block; }

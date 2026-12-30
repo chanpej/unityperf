@@ -44,6 +44,7 @@ func main() {
 		},
 	})
 
+	colour, theme := services.WindowStyle()
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "unityperf-main",
 		Title:            "unityperf",
@@ -53,10 +54,10 @@ func main() {
 		MinHeight:        680,
 		Frameless:        true,
 		EnableFileDrop:   true,
-		BackgroundColour: application.NewRGB(255, 255, 255),
+		BackgroundColour: colour,
 		URL:              "/",
 		Windows: application.WindowsWindow{
-			Theme:                  application.Light,
+			Theme:                  theme,
 			NonClientRegionSupport: true,
 		},
 	})
@@ -78,5 +79,8 @@ func main() {
 	}
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if err := services.FinishRestart(session); err != nil {
+		log.Printf("restart: %v", err)
 	}
 }

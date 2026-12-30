@@ -28,10 +28,9 @@ interface Props {
 }
 
 const GRID = 'rgba(148, 163, 184, 0.14)';
-const SELECT = '#0964cf';
-const LABEL = '#656b77';
 /** 每条轨道共享的图内纵轴宽度，保证所有帧的 X 坐标对齐。 */
 import { Y_AXIS_WIDTH } from '../lib/viewport';
+import { chartColors, useTheme } from '../lib/theme';
 const OVERFLOW = '#ff3158';
 
 function indexFromClick(clientX: number, left: number, width: number, count: number): number {
@@ -63,6 +62,7 @@ export function ProfilerChart({
   module, frames, selectedIndex, active, height, onSelectFrame, pan, frameRange, onSelectRange, onActivate, onWheel,
   yAxisMax, onYAxisMaxChange, layoutRevision, fillAvailableHeight = false,
 }: Props) {
+  const colors = chartColors[useTheme()];
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const middleDrag = useRef<{ id: number; x: number; start: number; framesPerPixel: number } | null>(null);
@@ -156,7 +156,7 @@ export function ProfilerChart({
 
       if (module.id === 'gpu') {
         ctx.font = '9px Menlo, Consolas, monospace';
-        ctx.fillStyle = LABEL;
+        ctx.fillStyle = colors.label;
         for (const ref of [16.7, 33.3]) {
           const y = padTop + plotH - (ref / maxY) * plotH;
           if (y < padTop || y > padTop + plotH) continue;
@@ -177,7 +177,7 @@ export function ProfilerChart({
       ctx.lineTo(w, padTop + plotH);
       ctx.stroke();
       ctx.font = '9px Menlo, Consolas, monospace';
-      ctx.fillStyle = LABEL;
+      ctx.fillStyle = colors.label;
       ctx.fillText(formatChartAxisValue(maxY), 4, 11);
       ctx.fillText('0', 4, padTop + plotH - 2);
       ctx.strokeStyle = GRID;
@@ -265,9 +265,9 @@ export function ProfilerChart({
           ctx.stroke();
           const label = `${fps} FPS`;
           const textY = Math.max(13, y - 2);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.93)';
+          ctx.fillStyle = colors.surfaceVeil;
           ctx.fillRect(plotX + 3, textY - 8, ctx.measureText(label).width + 4, 10);
-          ctx.fillStyle = SELECT;
+          ctx.fillStyle = colors.cursor;
           ctx.fillText(label, plotX + 5, textY);
         }
       }
@@ -309,7 +309,7 @@ export function ProfilerChart({
       }
       if (selectedIndex >= 0 && selectedIndex < frames.length) {
         const x = plotX + selectedIndex * barW + barW / 2;
-        ctx.strokeStyle = SELECT;
+        ctx.strokeStyle = colors.cursor;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -329,7 +329,7 @@ export function ProfilerChart({
       ro.disconnect();
       window.removeEventListener('resize', draw);
     };
-  }, [chartHeight, fillAvailableHeight, frames, isCpu, isMemory, layoutRevision, maxY, module, plottedSeries, rangeEnd, rangeStart, selectedIndex, series, supportsOverflowIndicator]);
+  }, [chartHeight, fillAvailableHeight, frames, isCpu, isMemory, layoutRevision, maxY, module, plottedSeries, rangeEnd, rangeStart, selectedIndex, series, supportsOverflowIndicator, colors]);
 
   const pick = (clientX: number) => {
     if (!wrapRef.current || frames.length === 0) return null;

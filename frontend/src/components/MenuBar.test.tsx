@@ -29,6 +29,18 @@ describe('MenuBar', () => {
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['文件', '视图', '检查更新']);
   });
 
+  it('视图菜单切换夜间模式', async () => {
+    renderBar();
+    await userEvent.click(screen.getByRole('menuitem', { name: '视图' }));
+    expect(screen.getByRole('menuitemradio', { name: '浅色模式' })).toBeChecked();
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '夜间模式' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    await userEvent.click(screen.getByRole('menuitem', { name: '视图' }));
+    expect(screen.getByRole('menuitemradio', { name: '夜间模式' })).toBeChecked();
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '浅色模式' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
   it('文件菜单触发加载 / 保存 / 清空', async () => {
     const onImport = vi.fn();
     const onExport = vi.fn();

@@ -1,4 +1,6 @@
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { setThemeMode, useThemeMode, type ThemeMode } from '../lib/theme';
 
 export type MenuId = 'file' | 'view';
 
@@ -14,10 +16,13 @@ interface Props {
   onCheckUpdate?: () => void;
 }
 
+const THEMES: [ThemeMode, string][] = [['light', '浅色模式'], ['dark', '夜间模式'], ['system', '跟随系统']];
+
 /** 主菜单栏：侧边栏功能迁入，主界面始终保持采集视图。 */
 export function MenuBar({
   onImport, onExport, onExportUnityData, unityDataAvailable = true, saving, onClear, onFrames, onCheckUpdate,
 }: Props) {
+  const themeMode = useThemeMode();
   const [open, setOpen] = useState<MenuId | null>(null);
   const rootRef = useRef<HTMLElement>(null);
 
@@ -101,6 +106,13 @@ export function MenuBar({
             <button type="button" className="menubar-cmd" role="menuitem" onClick={() => run(onFrames)}>
               帧数据
             </button>
+            <div className="menubar-sep" role="separator" />
+            {THEMES.map(([mode, label]) => (
+              <button key={mode} type="button" className="menubar-cmd menubar-choice" role="menuitemradio" aria-checked={themeMode === mode}
+                onClick={() => run(() => setThemeMode(mode))}>
+                {label}{themeMode === mode && <Check size={14} aria-hidden />}
+              </button>
+            ))}
           </div>
         )}
       </div>

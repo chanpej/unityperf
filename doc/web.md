@@ -64,7 +64,7 @@ execFile('D:\\tools\\unityperf-cli.exe', ['web-view', '--path', file], (error, s
 node build/web/build.mjs
 ```
 
-正式的 `wails3 build` 也会运行这一步。输出在 `bin/web`，并打包为 `bin/unityperf-web.tar.gz`，发布时与 exe 一起提交。解压后可以部署到网站的任意子目录，但不能用 `file://` 直接打开。`index.html`、`style.css` 和 `version.json` 的文件名不变，网站应避免对它们设置长期缓存；`assets` 里的文件名带哈希，可以长期缓存。网站若设置了 CSP，需要允许 `script-src 'self' 'wasm-unsafe-eval'`、`worker-src 'self'` 和 `img-src 'self' data:`。
+正式的 `wails3 build` 也会运行这一步。输出在 `bin/web`，并打包为 `bin/unityperf-web.tar.gz`，发布时与 exe 一起提交。解压后可以部署到网站的任意子目录，但不能用 `file://` 直接打开。`index.html`、`theme.js`、`style.css` 和 `version.json` 的文件名不变，网站应避免对它们设置长期缓存；`assets` 里的文件名带哈希，可以长期缓存。网站若设置了 CSP，需要允许 `script-src 'self' 'wasm-unsafe-eval'`、`worker-src 'self'` 和 `img-src 'self' data:`。
 
 ## 限制
 
