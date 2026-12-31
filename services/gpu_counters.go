@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -19,6 +20,7 @@ type gpuCounterState struct {
 	status         string
 	failed         bool
 	enabled        bool
+	iphone         bool // serial is an iPhone, not an ADB device.
 	cancel         context.CancelFunc
 	// generation changes whenever the track is replaced, so rows still in
 	// flight for the previous one are dropped.
@@ -85,10 +87,20 @@ func (p *PerfService) pauseGPUCountersLocked() {
 	}
 }
 
-func (p *PerfService) GPUCounterPresets() []gpucounters.Preset { return gpucounters.Presets }
+func (p *PerfService) GPUCounterPresets() []gpucounters.Preset {
+	if _, ok := p.onIPhone(); ok {
+		return gpucounters.Presets[:1] // iOS always reports the same few.
+	}
+	return gpucounters.Presets
+}
 
-// GPUCounterDevices lists ADB phones, the one running the game first.
+// GPUCounterDevices lists ADB phones, the one running the game first. While an
+// iPhone is profiled it is the only choice.
 func (p *PerfService) GPUCounterDevices() ([]adbforward.Device, error) {
+	if serial, ok := p.onIPhone(); ok {
+		handshake, _ := p.client.Handshake()
+		return []adbforward.Device{{Serial: serial, Model: cmp.Or(handshake.DeviceModel, "iPhone")}}, nil
+	}
 	p.mu.Lock()
 	run, player := p.adbRun, p.usbSerial
 	p.mu.Unlock()
@@ -130,8 +142,9 @@ func (p *PerfService) SetGPUCounterCapture(enabled bool, serial, preset string) 
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.androidOnlyLocked("采集 GPU 硬件计数器"); err != nil {
-		return err
+	iphone := p.transport == iphoneTransport
+	if iphone {
+		serial = p.iphoneSerial
 	}
 	if serial == "" {
 		if len(devices) == 0 {
@@ -149,7 +162,7 @@ func (p *PerfService) SetGPUCounterCapture(enabled bool, serial, preset string) 
 		return errors.New("更换手机前请保存并清空当前录制")
 	}
 	p.stopGPUCountersLocked()
-	p.gpu.enabled, p.gpu.serial, p.gpu.preset = true, serial, preset
+	p.gpu.enabled, p.gpu.serial, p.gpu.preset, p.gpu.iphone = true, serial, preset, iphone
 	p.gpu.status, p.gpu.failed = "", false
 	if !p.recording {
 		p.gpu.status = "已暂停"
@@ -167,7 +180,10 @@ func (p *PerfService) startGPUCountersLocked() {
 	previous, done := g.done, make(chan struct{})
 	g.cancel, g.done = cancel, done
 	g.status, g.failed = "正在连接手机", false
-	generation, serial, preset, run, open := g.generation, g.serial, g.preset, p.adbRun, g.open
+	generation, serial, preset, run, open, iphone := g.generation, g.serial, g.preset, p.adbRun, g.open, g.iphone
+	if iphone && p.capturePhone != nil {
+		g.track.GPU = p.capturePhone.GPU
+	}
 	if open == nil {
 		open = gpucounters.OpenADB
 	}
@@ -209,7 +225,12 @@ func (p *PerfService) startGPUCountersLocked() {
 			}
 		}
 		for ctx.Err() == nil {
-			err := gpucounters.Stream(ctx, gpucounters.Options{Serial: serial, Preset: preset, Tool: gpuCounterProgram, Detected: detected, Run: run, Open: open}, emit)
+			var err error
+			if iphone {
+				err = p.iphoneGPUStream(ctx, serial, emit)
+			} else {
+				err = gpucounters.Stream(ctx, gpucounters.Options{Serial: serial, Preset: preset, Tool: gpuCounterProgram, Detected: detected, Run: run, Open: open}, emit)
+			}
 			p.mu.Lock()
 			if ctx.Err() == nil && err != nil {
 				if !recorded {

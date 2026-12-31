@@ -467,7 +467,7 @@ function App() {
             {!isWeb && !status.sourceFile && <>
               <button className="btn" disabled={busy} onClick={()=>guard(async()=>{
                 await api.capturePSS(); window.dispatchEvent(new Event(snapshotCaptured));
-              })}>采集 PSS</button>
+              })}>{status.transport === 'ios' ? '采集内存占用' : '采集 PSS'}</button>
               <MemoryCaptureButton connected={status.connected} miniGame={miniGame}/>
             </>}
           </div>

@@ -12,6 +12,7 @@ import (
 	"unityperf/internal/iosusb"
 	"unityperf/internal/protocol"
 	"unityperf/internal/unityprofiler"
+	"unityperf/internal/upac"
 )
 
 const iphoneTransport = "ios"
@@ -27,13 +28,17 @@ type IPhone struct {
 
 type IPhoneList struct {
 	// Service tells whether Apple's USB driver is installed and running.
-	Service bool     `json:"service"`
-	Error   string   `json:"error"`
-	Devices []IPhone `json:"devices"`
+	Service bool `json:"service"`
+	// Detected means that Windows sees an iPhone although Devices is empty.
+	Detected bool     `json:"detected"`
+	Error    string   `json:"error"`
+	Devices  []IPhone `json:"devices"`
 }
 
 type iphoneUSB struct {
-	mux *iosusb.Mux // Only set by tests.
+	mux     *iosusb.Mux // Only set by tests, like present.
+	present func() bool
+	capture *iphoneCapture
 
 	mu    sync.Mutex
 	known map[string]iosusb.Info // By serial. The list is polled.
@@ -70,6 +75,13 @@ func (p *PerfService) IPhones() IPhoneList {
 	result := IPhoneList{Devices: []IPhone{}}
 	devices, err := p.iphones.service().Devices(ctx)
 	result.Service = !errors.Is(err, iosusb.ErrNoService)
+	if len(devices) == 0 {
+		present := p.iphones.present
+		if present == nil {
+			present = iosusb.Present
+		}
+		result.Detected = present()
+	}
 	if err != nil {
 		if result.Service {
 			result.Error = err.Error()
@@ -78,7 +90,8 @@ func (p *PerfService) IPhones() IPhoneList {
 	}
 	for _, device := range devices {
 		info := p.iphones.info(ctx, device)
-		result.Devices = append(result.Devices, IPhone{device.Serial, info.Name, info.Model, info.Version})
+		model, _ := iphoneModel(info.Model)
+		result.Devices = append(result.Devices, IPhone{device.Serial, info.Name, model, info.Version})
 	}
 	return result
 }
@@ -110,7 +123,7 @@ func (p *PerfService) dialIPhone(ctx context.Context, serial string, fresh bool)
 		}
 	}
 	if device.Serial == "" {
-		return protocol.Handshake{}, errors.New("没有找到 iPhone，请插好数据线、解锁手机并点「信任」")
+		return protocol.Handshake{}, errors.New("没有找到 iPhone，请解锁手机并点「信任」，或拔下数据线重新插上")
 	}
 	info := p.iphones.info(ctx, device)
 	p.mu.Lock()
@@ -136,8 +149,9 @@ func (p *PerfService) dialIPhone(ctx context.Context, serial string, fresh bool)
 	if err != nil {
 		return protocol.Handshake{}, err
 	}
+	model, chip := iphoneModel(info.Model)
 	p.client.PatchHandshake(func(h *protocol.Handshake) {
-		h.DeviceModel = cmp.Or(h.DeviceModel, info.Model)
+		h.DeviceModel = cmp.Or(model, h.DeviceModel)
 		if info.Version != "" {
 			h.OS = "iOS " + info.Version
 		}
@@ -147,17 +161,15 @@ func (p *PerfService) dialIPhone(ctx context.Context, serial string, fresh bool)
 		p.mu.Lock()
 		if p.wantLive {
 			p.liveHS, p.loadedHS = hs, hs
+			if p.capturePhone == nil && model != "" {
+				phone := upac.PhoneInfo{Brand: "Apple", Model: model, SoC: chip}
+				if chip != "" {
+					phone.GPU = chip + " GPU"
+				}
+				p.capturePhone = &phone
+			}
 		}
 		p.mu.Unlock()
 	}
 	return hs, nil
-}
-
-// androidOnlyLocked refuses what runs over ADB while an iPhone is profiled.
-// Any Android phone that happens to be connected would be measured instead.
-func (p *PerfService) androidOnlyLocked(action string) error {
-	if p.transport == iphoneTransport {
-		return fmt.Errorf("iPhone 暂不支持%s", action)
-	}
-	return nil
 }

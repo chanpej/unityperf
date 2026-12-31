@@ -317,7 +317,8 @@ export function Frames(offset: number, limit: number): $CancellablePromise<proto
 }
 
 /**
- * GPUCounterDevices lists ADB phones, the one running the game first.
+ * GPUCounterDevices lists ADB phones, the one running the game first. While an
+ * iPhone is profiled it is the only choice.
  */
 export function GPUCounterDevices(): $CancellablePromise<adbforward$0.Device[] | null> {
     return $Call.ByID(4003401357);

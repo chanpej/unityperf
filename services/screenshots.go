@@ -69,14 +69,19 @@ func (p *PerfService) setScreenCapture(enabled bool, endpoint string) error {
 	if !p.connectedLocked() || p.sourceFile != "" {
 		return errors.New("请先连接 Player")
 	}
-	if err := p.androidOnlyLocked("采集画面"); err != nil {
-		return err
+	iphone := p.transport == iphoneTransport
+	if iphone && endpoint != "" {
+		return errIPhoneWireless
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.screen.cancel = cancel
 	p.screen.lastError = ""
 	p.screen.mode, p.screen.serial = "", ""
 	p.screen.runID++
+	if iphone {
+		go p.captureIPhoneScreen(ctx, p.screen.runID, p.iphoneSerial)
+		return nil
+	}
 	go p.captureScreen(ctx, p.screen.runID, p.adbRun, p.usbSerial, endpoint, p.liveHost)
 	return nil
 }
@@ -114,15 +119,7 @@ func (p *PerfService) captureScreen(ctx context.Context, runID uint64, run adbfo
 		p.mu.Unlock()
 		if active && ctx.Err() == nil {
 			store := func(shot screenshots.Shot, mode string) bool {
-				p.mu.Lock()
-				defer p.mu.Unlock()
-				if ctx.Err() != nil || p.screen.epoch != epoch || p.screen.revision != revision || !p.recording {
-					return false
-				}
-				shot.Epoch = epoch
-				p.screen.track.Append(shot)
-				p.screen.mode = mode
-				return true
+				return p.storeShot(ctx, epoch, revision, shot, mode)
 			}
 			if epoch != lastEpoch {
 				// The Player reconnected, so earlier failures no longer count.

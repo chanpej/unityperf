@@ -38,11 +38,7 @@ var summaryLine = regexp.MustCompile(`^\s*(Java Heap|Native Heap|Code|Stack|Grap
 func (p *PerfService) memoryTarget(ctx context.Context) (adbforward.Runner, string, string, string, error) {
 	p.mu.Lock()
 	run, serial, host := p.adbRun, p.usbSerial, p.liveHost
-	unsupported := p.androidOnlyLocked("采集内存")
 	p.mu.Unlock()
-	if unsupported != nil {
-		return nil, "", "", "", unsupported
-	}
 	if serial == "" && host == "" {
 		devices, err := adbforward.ListDevices(run)
 		if err != nil {
@@ -112,6 +108,9 @@ func (p *PerfService) CaptureAndroidMemory() (MemorySample, error) {
 }
 
 func (p *PerfService) captureAndroidMemory(capture func(context.Context, string) (screenshots.Shot, error)) (MemorySample, error) {
+	if serial, ok := p.onIPhone(); ok {
+		return p.captureIPhoneMemory(serial)
+	}
 	session := p.memorySession()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -139,6 +138,9 @@ func (p *PerfService) captureAndroidMemory(capture func(context.Context, string)
 }
 
 func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
+	if _, ok := p.onIPhone(); ok {
+		return p.capturePlayerMemory(iphoneTransport)
+	}
 	if !p.memoryCaptureMu.TryLock() {
 		return MemorySample{}, errors.New("已有内存快照正在采集")
 	}
@@ -264,6 +266,12 @@ func waitEditorSnapshot(ctx context.Context, directory string, interval time.Dur
 }
 
 func (p *PerfService) CaptureMiniGameMemory() (MemorySample, error) {
+	return p.capturePlayerMemory(autoConnectTransport)
+}
+
+// capturePlayerMemory asks the Player itself for a snapshot over the Profiler
+// connection.
+func (p *PerfService) capturePlayerMemory(transport string) (MemorySample, error) {
 	if !p.memoryCaptureMu.TryLock() {
 		return MemorySample{}, errors.New("已有内存快照正在采集")
 	}
@@ -273,12 +281,22 @@ func (p *PerfService) CaptureMiniGameMemory() (MemorySample, error) {
 	session := p.memorySession()
 	var empty MemorySample
 	p.mu.Lock()
-	connected := p.transport == autoConnectTransport && p.connectedLocked()
+	connected := p.transport == transport && p.connectedLocked()
 	p.mu.Unlock()
+	if !connected && transport == iphoneTransport {
+		return empty, errors.New("iPhone 已断开，请等待恢复后重试")
+	}
 	if !connected {
 		return empty, errors.New("请在小程序模式开启监听并连接小游戏 Player")
 	}
-	thumbnail := p.captureMemoryThumbnail("", screenshots.Capture)
+	var thumbnail []byte
+	if transport == iphoneTransport {
+		p.mu.Lock()
+		thumbnail = p.memoryThumbnailLocked(time.Now().UnixMilli())
+		p.mu.Unlock()
+	} else {
+		thumbnail = p.captureMemoryThumbnail("", screenshots.Capture)
+	}
 	f, err := os.CreateTemp("", ".minigame-snapshot-*")
 	if err != nil {
 		return empty, err

@@ -20,7 +20,7 @@ function setup(override: Partial<ComponentProps<typeof ConnectPage>> = {}) {
     status: idle, busy: false, disconnecting: false, phones, packageId: '', addresses: ['192.168.31.145', '10.0.0.8'],
     findDeviceGames: vi.fn(async () => [{ serial: 'USB1', packages: ['com.a.game'], foreground: '' }]),
     findLANGames: vi.fn(async () => [{ host: '192.168.1.40', port: 55001, name: '我的游戏', device: 'Pixel' }]),
-    findIPhones: vi.fn(async () => ({ service: true, error: '', devices: [] })), onConnectIPhone: vi.fn(),
+    findIPhones: vi.fn(async () => ({ service: true, detected: false, error: '', devices: [] })), onConnectIPhone: vi.fn(),
     onConnectADB: vi.fn(), onConnectIP: vi.fn(), onListen: vi.fn(), onDisconnect: vi.fn(),
     onDisconnectWireless: vi.fn(), closingWireless: '', onConnectPhoneIP: vi.fn(async () => {}), ...override,
   };
@@ -135,7 +135,7 @@ it('保留手动连接并记住上次的 IP', async () => {
 });
 
 it('插线的 iPhone 直接列出，点一下就连接', async () => {
-  const { props } = setup({ findIPhones: vi.fn(async () => ({ service: true, error: '', devices: [{ serial: 'UDID', name: '测试机', model: 'iPhone14,2', version: '17.2' }] })) });
+  const { props } = setup({ findIPhones: vi.fn(async () => ({ service: true, detected: false, error: '', devices: [{ serial: 'UDID', name: '测试机', model: 'iPhone14,2', version: '17.2' }] })) });
   const button = await screen.findByRole('button', { name: '连接 测试机' });
   expect(screen.getByText('iPhone14,2 · iOS 17.2 · 先在手机上打开 Unity 2022 开发包')).toBeInTheDocument();
   expect(screen.queryByText('iPhone 插线后没有出现？')).toBeNull();
@@ -144,9 +144,21 @@ it('插线的 iPhone 直接列出，点一下就连接', async () => {
 });
 
 it('没有 iPhone 时说明缺什么，不影响只用安卓的人', async () => {
-  setup({ findIPhones: vi.fn(async () => ({ service: false, error: '', devices: [] })) });
+  setup({ findIPhones: vi.fn(async () => ({ service: false, detected: false, error: '', devices: [] })) });
   expect(await screen.findByRole('button', { name: '连接 com.a.game' })).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
   await userEvent.click(screen.getByText('iPhone 插线后没有出现？'));
   expect(screen.getByText(/安装 iTunes 或「Apple 设备」应用/)).toBeInTheDocument();
+});
+
+it.each([[true, '但 Apple 的 USB 服务没有认出它', '重新启动「Apple Mobile Device Service」'], [false, '但没有检测到 Apple 的 USB 服务', '安装 iTunes']])('Windows 认出 iPhone 而 Apple 服务没列出时说明怎么处理（服务运行：%s）', async (service, title, step) => {
+  vi.useFakeTimers();
+  setup({ findIPhones: vi.fn(async () => ({ service, detected: true, error: '', devices: [] })) });
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  // 刚插线时先不提示。
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  expect(screen.getByRole('alert')).toHaveTextContent(title);
+  expect(screen.getByRole('alert').closest('details')).toHaveAttribute('open');
+  expect(screen.getByText(new RegExp(step))).toBeInTheDocument();
 });

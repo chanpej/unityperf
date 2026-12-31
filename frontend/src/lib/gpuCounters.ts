@@ -80,6 +80,9 @@ const labels: Record<string, string> = {
   'Shaded vertices / Second': '着色顶点数',
   'Shaded pixels / Second': '着色像素数',
   'Output pixels / Second': '输出像素数',
+  // iPhone。利用率沿用上面的名称。
+  'GPU Memory (Bytes)': 'GPU 内存占用',
+  'Display Frames / Second': '屏幕刷新率',
 };
 
 /** 各家 GPU 默认显示、并写在轨道按钮上的指标，按顺序取第一个有的。 */
@@ -100,6 +103,8 @@ export function formatGpuMetric(name: string, value: number | null | undefined):
   if (value == null) return '—';
   if (isPercent(name)) return `${short(value)}%`;
   if (name === 'Clocks / Second' || name === 'GPU Active Cycles / Second') return `${Math.round(value / 1e6)} MHz`;
+  if (name === 'GPU Memory (Bytes)') return `${(value / 1048576).toFixed(0)} MB`;
+  if (name === 'Display Frames / Second') return `${short(value)} FPS`;
   if (/bytes ?\/ ?sec/i.test(name)) return scaled(value, ['B/s', 'KB/s', 'MB/s', 'GB/s']);
   if (/\/ ?second$/i.test(name)) return `${scaled(value, ['', 'K', 'M', 'G'])}/s`;
   return short(value);

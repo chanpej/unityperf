@@ -67,7 +67,13 @@ export function ConnectPage(props: Props) {
   const occupied = !listening && (status.connected || connecting || !!status.reconnecting);
   const device = usePolled(props.findDeviceGames, !occupied, 3000);
   const lan = usePolled(props.findLANGames, !occupied, 1500);
-  const apple = usePolled(async () => [await props.findIPhones()], !occupied, 3000).items[0];
+  // 刚插线时 Apple 服务会晚几秒列出手机，连续两次都没有才提示。
+  const missed = useRef(0);
+  const apple = usePolled(async () => {
+    const list = await props.findIPhones();
+    missed.current = list.detected && !list.devices?.length ? missed.current + 1 : 0;
+    return [{ ...list, missed: missed.current >= 2 }];
+  }, !occupied, 3000).items[0];
   const rows = occupied ? phoneRows(phones) : connectRows(phones, device.items, lan.items, apple?.devices ?? []);
   const adbError = device.error || phones?.error;
 
@@ -83,7 +89,7 @@ export function ConnectPage(props: Props) {
           ? '正在查找手机和游戏…'
           : '没有找到游戏。用 USB 连接手机并打开 Unity 2022 Development Build，安卓手机要允许 USB 调试；也可以让手机和电脑接入同一个局域网。'}</p>}
         {adbError && <p className="connect-note" role="alert">ADB 不可用，找不到 USB 连接的安卓手机：{adbError}</p>}
-        {!occupied && !apple?.devices?.length && <IPhoneHelp service={apple?.service} error={apple?.error} />}
+        {!occupied && !apple?.devices?.length && <IPhoneHelp key={apple?.missed ? 'missed' : 'idle'} service={apple?.service} error={apple?.error} missed={!!apple?.missed} />}
       </section>
 
       {!(occupied && status.transport === 'autoconnect') &&
@@ -93,13 +99,31 @@ export function ConnectPage(props: Props) {
   );
 }
 
-function IPhoneHelp({ service, error }: { service?: boolean; error?: string }) {
+function IPhoneHelp({ service, error, missed }: { service?: boolean; error?: string; missed: boolean }) {
+  // Windows 已识别到手机，问题在 Apple 的服务，直接把处理步骤展开。
+  if (missed && service) return (
+    <details className="connect-more" open><summary role="alert">Windows 已识别到 iPhone，但 Apple 的 USB 服务没有认出它</summary>
+      <ol className="connect-steps">
+        <li>解锁手机，拔下数据线再重新插上，最好换一个 USB 口。弹出提示时点「信任」。</li>
+        <li>还不行，在 Windows 的「服务」里重新启动「Apple Mobile Device Service」。用「Apple 设备」应用的，退出应用再打开。然后重新插线。</li>
+        <li>仍然没有出现，重启电脑。</li>
+      </ol>
+    </details>
+  );
+  if (missed) return (
+    <details className="connect-more" open><summary role="alert">Windows 已识别到 iPhone，但没有检测到 Apple 的 USB 服务</summary>
+      <ol className="connect-steps">
+        <li>没有安装过的，请安装 iTunes 或「Apple 设备」应用，装好后重新插线。</li>
+        <li>已经安装的，打开一次「Apple 设备」应用，或在 Windows 的「服务」里启动「Apple Mobile Device Service」。</li>
+      </ol>
+    </details>
+  );
   return (
     <details className="connect-more"><summary>iPhone 插线后没有出现？</summary>
       <ol className="connect-steps">
         <li>{service === false
           ? <>这台电脑没有检测到 Apple 的 USB 服务。请安装 iTunes 或「Apple 设备」应用，装好后重新插线。</>
-          : <>Apple 的 USB 服务已就绪。{error}</>}</li>
+          : <>Apple 的 USB 服务在运行，但 Windows 没有识别到 iPhone，请检查数据线和 USB 口。{error}</>}</li>
         <li>解锁 iPhone，在弹出的提示里点「信任」。没有弹出时，换一根能传数据的线或换个 USB 口。</li>
         <li>游戏必须是 Unity 2022 的 Development Build，正式包连不上。连接时让游戏保持在前台。</li>
       </ol>

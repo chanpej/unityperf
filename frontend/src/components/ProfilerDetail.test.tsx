@@ -78,11 +78,11 @@ describe('ProfilerDetail', () => {
     expect(screen.getByText('Scene Objects')).toBeInTheDocument();
   });
 
-  it('Memory Detailed 提供 Unity 快照和 Android PSS 入口', async () => {
+  it('Memory Detailed 提供 Unity 快照和进程内存入口', async () => {
     render(<ProfilerDetail moduleId="memory" frame={frame} />);
     await userEvent.click(screen.getByRole('tab', { name: 'Detailed' }));
     expect(screen.getByRole('button', { name: '打开 .snap' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '采集前台进程 PSS' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '采集游戏进程内存' })).toBeInTheDocument();
   });
 
   it('Memory 掩码将未采集计数器显示为 —，不显示为零', () => {

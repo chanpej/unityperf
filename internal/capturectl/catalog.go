@@ -75,7 +75,7 @@ var Catalog = []Command{
 	cmd("memory-progress", "读取内存快照采集进度", "read", ""),
 	cmd("memory-detail", "按记录 ID 读取对象及堆详情", "read", "id!:string"),
 	cmd("memory-open", "离线读取 .snap 的原生对象类型摘要", "read", "path!:path"),
-	cmd("pss", "采集 Android 前台进程 PSS", "device", ""),
+	cmd("pss", "采集 Android 前台进程 PSS，连接插线 iPhone 时采集游戏的内存占用", "device", ""),
 	cmd("snapshot", "采集 Unity 内存快照，可能暂停 Player", "device", "source!:android|mini"),
 	cmd("energy-devices", "列出支持 Android 电池采集的无线 ADB 设备", "read", ""),
 	cmd("iphone-processes", "列出 iPhone 进程，可能触发信任提示", "device", ""),

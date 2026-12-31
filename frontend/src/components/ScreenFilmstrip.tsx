@@ -59,7 +59,7 @@ export function screenTrackState(strip: ScreenFilmstripData, error: string): { t
 }
 
 const modeNames: Record<string, string> = {
-  h264: '硬件编码', rgb: '兼容模式，对手机性能影响较大', single: '逐张截图，稍后重试连续采集',
+  h264: '硬件编码', rgb: '兼容模式，对手机性能影响较大', single: '逐张截图，稍后重试连续采集', ios: '约每秒 2 张，对手机性能有影响',
 };
 /** 画面轨道的显示状态。由上层保存，切换页面后不丢失，载入新录制时重置。 */
 export interface ScreenView {

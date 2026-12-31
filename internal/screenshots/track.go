@@ -167,6 +167,16 @@ func Capture(ctx context.Context, serial string) (Shot, error) {
 	return Shot{TimeNS: started.Add(elapsed / 2).UnixNano(), CaptureMs: elapsed.Milliseconds(), JPEG: jpegBytes}, err
 }
 
+// FromPNG makes a shot without a time from a complete screenshot.
+func FromPNG(data []byte) (Shot, error) {
+	source, err := decodePNG(data)
+	if err != nil {
+		return Shot{}, err
+	}
+	encoded, err := thumbnailJPEG(source)
+	return Shot{JPEG: encoded}, err
+}
+
 func thumbnailJPEG(source image.Image) ([]byte, error) {
 	bounds := source.Bounds()
 	longEdge := max(bounds.Dx(), bounds.Dy())
@@ -205,7 +215,7 @@ func adbCapture(ctx context.Context, serial string, flags ...string) ([]byte, er
 func decodePNG(output []byte) (image.Image, error) {
 	config, err := png.DecodeConfig(bytes.NewReader(output))
 	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > 8192 || config.Height > 8192 {
-		return nil, errors.New("ADB 返回无效截图")
+		return nil, errors.New("手机返回了无效截图")
 	}
 	return png.Decode(bytes.NewReader(output))
 }

@@ -6,7 +6,7 @@ import { AppDialog } from './AppDialog';
 type Track = keyof ExportSelection;
 type NameKey = Track | 'combined';
 type Edits = Partial<Record<NameKey, string>>;
-const labels = { frames: '性能帧', snapshots: '内存快照', pss: '安卓 PSS', energy: '功耗', gpu: 'GPU 硬件计数器', screens: '游戏截图', logs: 'Unity 日志' };
+const labels = { frames: '性能帧', snapshots: '内存快照', pss: '进程内存（PSS）', energy: '功耗', gpu: 'GPU 硬件计数器', screens: '游戏截图', logs: 'Unity 日志' };
 const tracks = Object.keys(labels) as Track[];
 const names = { snapshots: '内存', energy: '功耗', gpu: 'GPU硬件', frames: '性能帧', pss: 'PSS', screens: '截图', logs: 'Unity日志' };
 const modeKey = 'unityperf.export.mode';

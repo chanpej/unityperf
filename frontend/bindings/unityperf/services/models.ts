@@ -163,6 +163,11 @@ export interface IPhoneList {
      * Service tells whether Apple's USB driver is installed and running.
      */
     "service": boolean;
+
+    /**
+     * Detected means that Windows sees an iPhone although Devices is empty.
+     */
+    "detected": boolean;
     "error": string;
     "devices": IPhone[] | null;
 }

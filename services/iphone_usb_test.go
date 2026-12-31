@@ -23,6 +23,7 @@ func iphoneService(t *testing.T) (*PerfService, *iosusbtest.Server) {
 	t.Cleanup(server.Close)
 	p := newTestService()
 	p.iphones.mux = &iosusb.Mux{Address: server.Address()}
+	p.iphones.present = func() bool { return false }
 	p.adbRun = func(context.Context, ...string) (string, error) {
 		return "List of devices attached\nANDROID device model:Other", nil
 	}
@@ -53,7 +54,7 @@ func eventually(t *testing.T, what string, check func() bool) {
 
 func TestIPhoneOverUSB(t *testing.T) {
 	p, server := iphoneService(t)
-	want := IPhone{iosusbtest.Serial, "测试 <iPhone> & 1", "iPhone14,2", "17.2"}
+	want := IPhone{iosusbtest.Serial, "测试 <iPhone> & 1", "iPhone 13 Pro", "17.2"}
 	if list := p.IPhones(); !list.Service || list.Error != "" || len(list.Devices) != 1 || list.Devices[0] != want {
 		t.Fatalf("%+v", list)
 	}
@@ -78,14 +79,8 @@ func TestIPhoneOverUSB(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
-	// The Android phone on the desk is not the one being profiled.
-	for name, err := range map[string]error{"screen": p.setScreenCapture(true, ""), "gpu": p.SetGPUCounterCapture(true, "", "")} {
-		if err == nil || !strings.Contains(err.Error(), "iPhone") {
-			t.Errorf("%s capture: %v", name, err)
-		}
-	}
-	if _, _, _, _, err := p.memoryTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "iPhone") {
-		t.Errorf("memory: %v", err)
+	if phone := p.Status().Phone; phone == nil || phone.Brand != "Apple" || phone.Model != "iPhone 13 Pro" || phone.SoC != "Apple A15" || phone.Serial != "" {
+		t.Errorf("phone = %+v", phone)
 	}
 	p.Disconnect()
 	if st := p.Status(); st.Connected || st.Transport != "" || p.iphoneSerial != "" {
@@ -111,6 +106,23 @@ func TestIPhoneReconnectsAfterReplugging(t *testing.T) {
 	server.Plug(true) // With another device ID.
 	eventually(t, "not reconnected", func() bool { return p.Status().Connected })
 	eventually(t, "recording did not continue", func() bool { return p.Status().Retained > kept+5 })
+}
+
+// Apple's service sometimes misses a phone that Windows has recognized.
+func TestIPhoneMissedByService(t *testing.T) {
+	p, server := iphoneService(t)
+	p.iphones.present = func() bool { return true }
+	if list := p.IPhones(); list.Detected || len(list.Devices) != 1 {
+		t.Fatalf("listed phone: %+v", list)
+	}
+	server.Plug(false)
+	if list := p.IPhones(); !list.Detected || !list.Service {
+		t.Fatalf("missed phone: %+v", list)
+	}
+	server.Close()
+	if list := p.IPhones(); !list.Detected || list.Service {
+		t.Fatalf("no service: %+v", list)
+	}
 }
 
 func TestIPhoneErrors(t *testing.T) {

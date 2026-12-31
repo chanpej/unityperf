@@ -129,7 +129,7 @@ export function GpuCounterPanel(props: Props) {
       {!replay && <>
         <div className="track-row"><span>设备</span><div className="track-inline">
           <select aria-label="GPU 计数器设备" value={serial} disabled={busy || view?.enabled} onChange={e => setSerial(e.target.value)}>
-            {!devices.length && <option value="">没有找到 ADB 手机</option>}
+            {!devices.length && <option value="">没有找到手机</option>}
             {devices.map(d => <option key={d.serial} value={d.serial}>{d.model || d.serial} · {d.serial}</option>)}
           </select>
           <button type="button" className="btn ghost track-icon" aria-label="刷新设备" title="刷新设备" disabled={busy} onClick={refresh}><RefreshCw size={14} aria-hidden /></button></div></div>
@@ -147,7 +147,7 @@ export function GpuCounterPanel(props: Props) {
           <input type="checkbox" checked={shown.includes(name)} onChange={e => pick(name, e.currentTarget.checked)} />{gpuMetricLabel(name)}
         </label>)}</div></div>}
       {visible && shown.length > 0 && <p className="track-note">时间轴 · {axis}</p>}
-      <p className="track-note">支持骁龙（Adreno）、Mali-G 系列和 PowerVR 真机，自动识别。数据是整台手机的 GPU 读数，每 0.2 秒一个点，按到达时间与帧对齐，不能精确对应单帧。各家指标的算法不同，不适合跨品牌比较数值。</p>
+      <p className="track-note">支持骁龙（Adreno）、Mali-G 系列、PowerVR 真机和插线的 iPhone，自动识别。数据是整台手机的 GPU 读数，安卓每 0.2 秒一个点，iPhone 约每秒一个点，按到达时间与帧对齐，不能精确对应单帧。各家指标的算法不同，不适合跨品牌比较数值。</p>
     </TrackMenu>, controlHost)}
     {visible && chartHost && createPortal(<>
       {view.sampleAxis && view.historyMaxMs > 0 && <label className="energy-controls">GPU 历史
