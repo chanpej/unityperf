@@ -88,6 +88,12 @@ iPhone 用数据线连上电脑后，会出现在「设备连接 → 发现的�
 - 含能耗且未含日志的存档使用 UPAC v5，随附离线工具可读取。单独采集的内存缩略图可在导出时取消勾选。USB 和 Wi-Fi 同时连接同一手机时按硬件序列号合并显示。
 - Deep Profile 需要 Unity 2022 Development Build 开启 Deep Profiling Support，未报告支持的 Player 会禁用开关。分配调用栈可以独立开关。
 
+## v0.2.18
+
+- iPhone 插线采集性能帧已在真机上确认可用（iPhone 11，iOS 26.0.1）。
+- 插线的 iPhone 新增画面、GPU 占用、进程内存和 Unity 内存快照采集，并显示机型和芯片。画面、GPU 和进程内存需要安装 pymobiledevice3、打开开发者模式并加载开发者镜像，步骤见 [iPhone 插线采集](#iphone-插线采集)。这几项目前只用模拟数据验证过，真机效果尚待确认。
+- Windows 已识别到 iPhone，但 Apple 的 USB 服务没有认出它时，「设备连接」页会说明原因和处理步骤。
+
 ## v0.2.17
 
 - 新增 iPhone 插线采集：数据线连上电脑后，在「设备连接」页点「尝试连接」即可采集 Unity 2022 Development Build 的性能帧、调用树和日志，拔线再插回会自动恢复。电脑需要安装 iTunes 或「Apple 设备」应用。目前只用模拟的 iPhone 验证过流程，真机效果尚待确认，连不上时请反馈提示内容和程序旁边的 `unityperf.log`。
