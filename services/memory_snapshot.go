@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -205,6 +206,17 @@ func (p *PerfService) CaptureUnityMemory() (MemorySample, error) {
 	return p.rememberMemory(session, tmp.Name(), result)
 }
 
+// keepFailedSnapshot saves data that could not be read, so that the cause can be
+// found without capturing again. Only the last one is kept.
+func (p *PerfService) keepFailedSnapshot(data []byte) string {
+	path := filepath.Join(cmp.Or(p.spoolDir, os.TempDir()), "unityperf-failed-snapshot.bin")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		p.logf("无法保存解析失败的快照：%v", err)
+		return ""
+	}
+	return "。原始数据已保存到 " + path + "，可用于排查，其中包含游戏内存内容"
+}
+
 // WaitMiniGameSnapshot accepts only files created or replaced after the user starts listening.
 func (p *PerfService) WaitMiniGameSnapshot(directory string) (MemorySample, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -312,7 +324,7 @@ func (p *PerfService) capturePlayerMemory(transport string) (MemorySample, error
 	}
 	p.setMemoryPhase("converting", len(data))
 	if err = memsnap.ConvertPlayerSnapshot(data, f); err != nil {
-		return empty, err
+		return empty, fmt.Errorf("无法解析快照：%w%s", err, p.keepFailedSnapshot(data))
 	}
 	if err = f.Close(); err != nil {
 		return empty, err

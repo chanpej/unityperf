@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-// The WeChat 2022.3.62t13 Player serializes records; the Editor saves columnar .snap files.
+// The WeChat 2022.3.62t13 and iOS 2022.3.62f3 Players serialize records; the Editor saves columnar .snap files.
 // Only accept the observed v16 layout and NativeObjects|ManagedObjects capture flags.
 type wireCursor struct {
 	data []byte
@@ -146,6 +146,28 @@ func (c *wireCursor) scenes(a *columns) {
 		}
 	}
 }
+
+// systemRegions checks the last part, the operating system's memory map. Mini
+// games send an empty one, iPhones several hundred regions. Nothing here shows
+// them, so they are left out: Unity's own window then lacks "Untracked" memory.
+func (c *wireCursor) systemRegions() error {
+	const middle, end = 0x22030902, 0x865eeaaf
+	c.marker(0x22030901)
+	count := c.u32()
+	rest := c.data[c.at:]
+	if len(rest) < 8 || le.Uint32(rest[len(rest)-4:]) != end {
+		return errors.New("快照不完整：缺少结束标记")
+	}
+	at := bytes.Index(rest[:len(rest)-4], le.AppendUint32(nil, middle))
+	if at < 0 || (count == 0) != (at == 0) {
+		return fmt.Errorf("快照偏移 %d：无法识别 %d 条系统内存区域", c.at, count)
+	}
+	if count == 0 && len(rest) != 8 {
+		return errors.New("快照结尾包含未识别数据")
+	}
+	return nil
+}
+
 func ConvertPlayerSnapshot(raw []byte, output io.Writer) (err error) {
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -174,12 +196,8 @@ func ConvertPlayerSnapshot(raw []byte, output io.Writer) (err error) {
 	a.add(4, 1, c.take(24))
 	a.add(59, 1, c.sized())
 	a.add(60, 1, c.sized())
-	c.marker(0x22030901)
-	c.marker(0)
-	c.marker(0x22030902)
-	c.marker(0x865eeaaf)
-	if c.at != len(raw) {
-		return errors.New("快照结尾包含未识别数据")
+	if err := c.systemRegions(); err != nil {
+		return err
 	}
 	return a.write(output)
 }

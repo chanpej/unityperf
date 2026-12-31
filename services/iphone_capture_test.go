@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +58,10 @@ func TestIPhoneScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	strip := func() ScreenFilmstrip { n := p.FrameCount(); return p.ScreenFilmstrip(0, n, n-1) }
-	eventually(t, "no aligned pictures", func() bool { s := strip(); return len(s.Thumbnails) > 0 && s.Selected != nil && s.Mode == screenModeIPhone })
+	eventually(t, "no aligned pictures", func() bool {
+		s := strip()
+		return len(s.Thumbnails) > 0 && s.Selected != nil && s.Mode == screenModeIPhone
+	})
 	p.SetRecording(false)
 	time.Sleep(50 * time.Millisecond)
 	count := p.recordedData().screens
@@ -78,7 +83,10 @@ func TestIPhoneScreenProblemIsShown(t *testing.T) {
 	if err := p.SetScreenCapture(true); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "problem not shown", func() bool { s := p.ScreenFilmstrip(0, 1, 0); return !s.Enabled && strings.Contains(s.Error, "开发者模式") })
+	eventually(t, "problem not shown", func() bool {
+		s := p.ScreenFilmstrip(0, 1, 0)
+		return !s.Enabled && strings.Contains(s.Error, "开发者模式")
+	})
 }
 
 func TestIPhoneGPU(t *testing.T) {
@@ -137,5 +145,15 @@ func TestIPhoneModel(t *testing.T) {
 		if name, chip := iphoneModel(identifier); name != want[0] || chip != want[1] {
 			t.Errorf("%s: %q %q", identifier, name, chip)
 		}
+	}
+}
+
+func TestFailedSnapshotIsKept(t *testing.T) {
+	p := newTestService()
+	p.spoolDir = t.TempDir()
+	note := p.keepFailedSnapshot([]byte("raw"))
+	data, err := os.ReadFile(filepath.Join(p.spoolDir, "unityperf-failed-snapshot.bin"))
+	if err != nil || string(data) != "raw" || !strings.Contains(note, p.spoolDir) {
+		t.Fatalf("%q, %v", note, err)
 	}
 }
