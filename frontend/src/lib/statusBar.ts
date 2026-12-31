@@ -6,7 +6,7 @@ export function connectionLabel(status: Status): string {
   if (status.reconnecting && status.transport === 'autoconnect') return '小游戏监听中';
   if (status.reconnecting) return '等待游戏恢复';
   if (!status.connected) return '未连接';
-  return status.transport === 'adb' ? 'USB 已连接' : '已连接';
+  return status.transport === 'adb' || status.transport === 'ios' ? 'USB 已连接' : '已连接';
 }
 
 /** 当前可以执行的断开操作。只在监听、尚无设备时返回空，监听在设备页开关。 */

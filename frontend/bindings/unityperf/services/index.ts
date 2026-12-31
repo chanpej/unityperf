@@ -20,6 +20,8 @@ export type {
     HeavyThread,
     IOSLogBatch,
     IOSReportPreview,
+    IPhone,
+    IPhoneList,
     ImportProgressEvent,
     LANGame,
     LogCopyResult,

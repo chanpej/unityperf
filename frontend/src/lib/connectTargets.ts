@@ -1,4 +1,4 @@
-import type { DeviceGames, LANGame, WirelessLink } from '../../bindings/unityperf/services/models';
+import type { DeviceGames, IPhone, LANGame, WirelessLink } from '../../bindings/unityperf/services/models';
 
 export interface Phone {
   serial: string; model: string; brand: string; android: string; abi: string;
@@ -14,7 +14,7 @@ export interface ConnectRow {
   detail: string;
   badge: string;
   /** 可以直接连接的目标。没有时说明原因写在 detail。 */
-  target?: { serial: string; packageId: string } | { host: string; port: number };
+  target?: { serial: string; packageId: string } | { host: string; port: number } | { iphone: string };
   /** 目标是猜测的，按钮文案要说明。 */
   uncertain?: boolean;
   /** 这台手机正在使用的无线 ADB 连接，可单独断开。 */
@@ -35,8 +35,8 @@ export function phoneRows(phones: PhoneList | undefined): ConnectRow[] {
   });
 }
 
-/** 把 ADB 手机、手机上的游戏和局域网宣告合并成一个列表，同一个游戏只出现一次。 */
-export function connectRows(phones: PhoneList | undefined, games: DeviceGames[], lan: LANGame[]): ConnectRow[] {
+/** 把 ADB 手机、手机上的游戏、插线的 iPhone 和局域网宣告合并成一个列表，同一个游戏只出现一次。 */
+export function connectRows(phones: PhoneList | undefined, games: DeviceGames[], lan: LANGame[], iphones: IPhone[] = []): ConnectRow[] {
   const rows: ConnectRow[] = [];
   const onADB = new Set<string>();
   const announced = new Set(lan.map((game) => game.host));
@@ -66,6 +66,11 @@ export function connectRows(phones: PhoneList | undefined, games: DeviceGames[],
   }
   for (const link of links) {
     if (!link.phone) rows.push({ key: link.serial, title: link.serial, detail: link.online ? '未读到设备信息' : '离线或未授权，请在手机上允许调试，或断开后重连', badge: '无线 ADB', wireless: [link.serial] });
+  }
+  // 无法事先知道 iPhone 上有没有游戏，连接时才查找。
+  for (const { serial, name, model, version } of iphones) {
+    rows.push({ key: `ios/${serial}`, title: name || 'iPhone', badge: 'USB', wireless: [], uncertain: true, tooltip: serial, target: { iphone: serial },
+      detail: [model, version && `iOS ${version}`, name ? '先在手机上打开 Unity 2022 开发包' : '请解锁手机并点「信任」'].filter(Boolean).join(' · ') });
   }
   for (const game of lan) {
     if (onADB.has(game.host)) continue;

@@ -42,7 +42,7 @@ it('断开操作随连接状态变化，只监听时不显示', () => {
   expect(disconnectLabel(base)).toBe('');
   expect(disconnectLabel({ ...base, connecting: true })).toBe('取消连接');
   expect(connectionLabel({ ...base, connecting: true })).toBe('正在连接');
-  for (const transport of ['tcp', 'adb', 'autoconnect']) {
+  for (const transport of ['tcp', 'adb', 'ios', 'autoconnect']) {
     expect(disconnectLabel({ ...base, connected: true, transport })).toBe('断开连接');
   }
   expect(disconnectLabel({ ...base, reconnecting: true, transport: 'tcp' })).toBe('停止重连');

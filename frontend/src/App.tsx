@@ -104,14 +104,22 @@ function App() {
 
   useEffect(() => {
     refresh().catch(() => {});
-    const offTick = api.onTick(() => {
+    let pending: number | undefined;
+    const tick = () => {
+      window.clearTimeout(pending);
       const now = Date.now();
       const live = statusRef.current.connected && statusRef.current.recording !== false;
       const interval = live ? LIVE_REFRESH_MS : IDLE_REFRESH_MS;
-      if (now - lastRefresh.current < interval) return;
+      const wait = lastRefresh.current + interval - now;
+      if (wait > 0) {
+        // 断线或连接失败后可能不再有通知，必须补上最后一次，否则界面停在旧状态。
+        pending = window.setTimeout(tick, wait);
+        return;
+      }
       lastRefresh.current = now;
       refresh().catch(() => {});
-    });
+    };
+    const offTick = api.onTick(tick);
     const offImport = api.onImportProgress((ev) => {
       if (importing.current) setImportProgress(ev);
     });
@@ -120,6 +128,7 @@ function App() {
         ? { ...current, percent } : current);
     });
     return () => {
+      window.clearTimeout(pending);
       offTick();
       offImport();
       offExport();
@@ -433,7 +442,8 @@ function App() {
         {section==='设备' && <section className="workspace-page devices">
           <div className="page-head"><h1>设备连接</h1><span>Unity 2022 Development Build</span></div>
           <ConnectPage status={status} busy={busy} disconnecting={disconnecting} phones={phones} packageId={packageId}
-            addresses={autoconnectAddresses} findDeviceGames={api.deviceGames} findLANGames={api.lanGames}
+            addresses={autoconnectAddresses} findDeviceGames={api.deviceGames} findLANGames={api.lanGames} findIPhones={api.iphones}
+            onConnectIPhone={(serial) => void beforeConnect(() => void connect(() => api.connectIPhone(serial)))}
             onConnectADB={(serial, pkg) => void beforeConnect(() => {
               onPackageIdChange(pkg);
               void connect(() => api.connectUSB(serial, pkg));

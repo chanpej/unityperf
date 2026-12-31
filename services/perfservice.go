@@ -50,6 +50,8 @@ type TickEvent struct {
 	Retained     int    `json:"retained"`
 	Connected    bool   `json:"connected"`
 	Recording    bool   `json:"recording"`
+	// Connecting 只用来触发刷新，界面从 Status 读取。
+	Connecting bool `json:"connecting"`
 }
 
 // FilesDroppedEventName 是把文件拖进主窗口时推送给前端的事件名。
@@ -138,6 +140,7 @@ type PerfService struct {
 	exportSessionID   string
 	savedData         recordedData
 	updateCancel      context.CancelFunc
+	iphones           iphoneUSB
 	restartPath       string // Set by RestartApp: start this program after quitting.
 	spoolDir          string // Empty means the system's temporary folder.
 	rescueDir         string // Empty means the user's documents.
@@ -159,6 +162,7 @@ type PerfService struct {
 	reconnecting    bool
 	liveHS          protocol.Handshake
 	usbSerial       string
+	iphoneSerial    string // 当前或等待重连的 iPhone
 	usbPackage      string
 	liveHost        string
 	livePort        int
@@ -299,6 +303,13 @@ func (p *PerfService) Connect(host string, port int) (protocol.Handshake, error)
 	if port < 0 || port > 65535 {
 		return protocol.Handshake{}, errors.New("端口必须在 1–65535 之间，或使用 0 自动查找")
 	}
+	return p.connectExclusive(func(ctx context.Context) (protocol.Handshake, error) {
+		return p.connectTCP(ctx, host, port, "tcp", true)
+	})
+}
+
+// connectExclusive 停止等待小游戏后执行 dial，失败时恢复监听。
+func (p *PerfService) connectExclusive(dial func(context.Context) (protocol.Handshake, error)) (protocol.Handshake, error) {
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
 	if err := p.renderDoc.checkUnityConnect(); err != nil {
@@ -323,7 +334,7 @@ func (p *PerfService) Connect(host string, port int) (protocol.Handshake, error)
 	}
 	ctx, done := p.beginConnect()
 	defer done()
-	hs, err := p.connectTCP(ctx, host, port, "tcp", true)
+	hs, err := dial(ctx)
 	if err != nil && incoming != nil && ctx.Err() == nil {
 		p.startDefaultAutoconnect(listenPort)
 	}
@@ -463,6 +474,17 @@ func (p *PerfService) dialUSB(ctx context.Context, serial, packageID string, fre
 }
 
 func (p *PerfService) connectTCP(ctx context.Context, host string, port int, transport string, fresh bool) (protocol.Handshake, error) {
+	return p.connectPlayer(ctx, host, transport, fresh, func() (protocol.Handshake, int, error) {
+		if transport == "tcp" && port == 0 {
+			return p.client.ConnectDirect(ctx, host, p.onFrame, p.onClosed)
+		}
+		hs, err := p.client.ConnectContext(ctx, host, port, p.onFrame, p.onClosed)
+		return hs, port, err
+	})
+}
+
+// connectPlayer 准备好会话后执行 dial。host 为空表示不经过网络。
+func (p *PerfService) connectPlayer(ctx context.Context, host, transport string, fresh bool, dial func() (protocol.Handshake, int, error)) (protocol.Handshake, error) {
 	p.mu.Lock()
 	if p.connectedLocked() {
 		p.mu.Unlock()
@@ -499,13 +521,7 @@ func (p *PerfService) connectTCP(ctx context.Context, host string, port int, tra
 	p.lastErr = ""
 	p.mu.Unlock()
 
-	var hs protocol.Handshake
-	var err error
-	if transport == "tcp" && port == 0 {
-		hs, port, err = p.client.ConnectDirect(ctx, host, p.onFrame, p.onClosed)
-	} else {
-		hs, err = p.client.ConnectContext(ctx, host, port, p.onFrame, p.onClosed)
-	}
+	hs, port, err := dial()
 	if err != nil {
 		if fresh {
 			p.mu.Lock()
@@ -594,6 +610,7 @@ func (p *PerfService) Disconnect() {
 	p.reconnectDone = nil
 	p.usbSerial = ""
 	p.usbPackage = ""
+	p.iphoneSerial = ""
 	p.liveHost = ""
 	p.livePort = 0
 	p.liveKind = ""
@@ -1316,7 +1333,7 @@ func (p *PerfService) reconnectLoop(ctx context.Context) {
 			p.mu.Unlock()
 			return
 		}
-		kind, serial, pkg := p.liveKind, p.usbSerial, p.usbPackage
+		kind, serial, pkg, iphone := p.liveKind, p.usbSerial, p.usbPackage, p.iphoneSerial
 		host, port := p.liveHost, p.livePort
 		interval := reconnectInterval
 		p.mu.Unlock()
@@ -1325,6 +1342,8 @@ func (p *PerfService) reconnectLoop(ctx context.Context) {
 		var err error
 		if kind == "adb" {
 			_, err = p.dialUSB(ctx, serial, pkg, false)
+		} else if kind == iphoneTransport {
+			_, err = p.dialIPhone(ctx, iphone, false)
 		} else {
 			_, err = p.connectTCP(ctx, host, port, kind, false)
 		}
@@ -1427,8 +1446,10 @@ func (p *PerfService) uiLoop() {
 		p.mu.Lock()
 		recording := p.recording
 		reconnecting, lastErr := p.reconnecting, p.lastErr
+		connecting := p.connectCancel != nil
 		p.mu.Unlock()
 		ev := TickEvent{
+			Connecting:   connecting,
 			Reconnecting: reconnecting,
 			LastError:    lastErr,
 			TotalFrames:  p.session.Total(),

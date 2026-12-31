@@ -69,6 +69,9 @@ func (p *PerfService) setScreenCapture(enabled bool, endpoint string) error {
 	if !p.connectedLocked() || p.sourceFile != "" {
 		return errors.New("请先连接 Player")
 	}
+	if err := p.androidOnlyLocked("采集画面"); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.screen.cancel = cancel
 	p.screen.lastError = ""

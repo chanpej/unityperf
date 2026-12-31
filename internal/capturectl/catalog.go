@@ -42,6 +42,8 @@ var Catalog = []Command{
 	cmd("players", "列出 ADB Player 候选设备", "read", ""),
 	cmd("addresses", "本机可用于小游戏连接的 IPv4 地址", "read", ""),
 	cmd("connect", "连接指定 Android Player，已有数据时需 confirm", "session", "serial!:string package!:string confirm:bool"),
+	cmd("iphones", "列出插线的 iPhone", "read", ""),
+	cmd("connect-ios", "连接插线 iPhone 上的 Unity 2022 开发包，只插一台时可省略 serial", "session", "serial:string confirm:bool"),
 	cmd("connect-ip", "按 IP 连接 Player，port 默认为自动探测", "session", "host!:string port:int confirm:bool"),
 	cmd("listen", "启动小游戏监听，默认 37100，可用 host 限定手机 IP", "session", "host:string port:int confirm:bool"),
 	cmd("disconnect", "断开 Player 和监听，取消正在建立的连接，停止采集，保留已录数据", "session", ""),

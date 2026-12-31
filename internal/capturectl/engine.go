@@ -77,7 +77,7 @@ func (e *Engine) Execute(req Request) (result Result) {
 	}
 	if e.notify != nil && (c.Effect == "session" || c.Effect == "device") {
 		switch c.Name {
-		case "example", "open", "live", "connect", "connect-ip", "listen", "clear":
+		case "example", "open", "live", "connect", "connect-ios", "connect-ip", "listen", "clear":
 			e.notify(Args{"reset": true})
 		case "pss", "snapshot":
 			e.notify(Args{"memory": true})
@@ -115,7 +115,9 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 		return p.DiscoverPlayers()
 	case "addresses":
 		return p.AutoconnectAddresses(), nil
-	case "connect", "connect-ip", "listen":
+	case "iphones":
+		return p.IPhones(), nil
+	case "connect", "connect-ios", "connect-ip", "listen":
 		st := p.Status()
 		if st.Connected || (st.Reconnecting && st.Transport != "autoconnect") {
 			return nil, errors.New("已有 Player 会话，请先断开")
@@ -125,6 +127,9 @@ func (e *Engine) dispatch(name string, a Args) (any, error) {
 		}
 		if name == "connect" {
 			return p.ConnectUSB(serial, pkg)
+		}
+		if name == "connect-ios" {
+			return p.ConnectIPhone(serial)
 		}
 		host, port := a.str("host"), a.num("port", 0)
 		if port > 65535 {

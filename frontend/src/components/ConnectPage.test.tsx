@@ -20,6 +20,7 @@ function setup(override: Partial<ComponentProps<typeof ConnectPage>> = {}) {
     status: idle, busy: false, disconnecting: false, phones, packageId: '', addresses: ['192.168.31.145', '10.0.0.8'],
     findDeviceGames: vi.fn(async () => [{ serial: 'USB1', packages: ['com.a.game'], foreground: '' }]),
     findLANGames: vi.fn(async () => [{ host: '192.168.1.40', port: 55001, name: '我的游戏', device: 'Pixel' }]),
+    findIPhones: vi.fn(async () => ({ service: true, error: '', devices: [] })), onConnectIPhone: vi.fn(),
     onConnectADB: vi.fn(), onConnectIP: vi.fn(), onListen: vi.fn(), onDisconnect: vi.fn(),
     onDisconnectWireless: vi.fn(), closingWireless: '', onConnectPhoneIP: vi.fn(async () => {}), ...override,
   };
@@ -131,4 +132,21 @@ it('保留手动连接并记住上次的 IP', async () => {
   first.unmount();
   setup();
   await waitFor(() => expect(screen.getByLabelText('手机 IP')).toHaveValue('192.168.0.42'));
+});
+
+it('插线的 iPhone 直接列出，点一下就连接', async () => {
+  const { props } = setup({ findIPhones: vi.fn(async () => ({ service: true, error: '', devices: [{ serial: 'UDID', name: '测试机', model: 'iPhone14,2', version: '17.2' }] })) });
+  const button = await screen.findByRole('button', { name: '连接 测试机' });
+  expect(screen.getByText('iPhone14,2 · iOS 17.2 · 先在手机上打开 Unity 2022 开发包')).toBeInTheDocument();
+  expect(screen.queryByText('iPhone 插线后没有出现？')).toBeNull();
+  await userEvent.click(button);
+  expect(props.onConnectIPhone).toHaveBeenCalledWith('UDID');
+});
+
+it('没有 iPhone 时说明缺什么，不影响只用安卓的人', async () => {
+  setup({ findIPhones: vi.fn(async () => ({ service: false, error: '', devices: [] })) });
+  expect(await screen.findByRole('button', { name: '连接 com.a.game' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  await userEvent.click(screen.getByText('iPhone 插线后没有出现？'));
+  expect(screen.getByText(/安装 iTunes 或「Apple 设备」应用/)).toBeInTheDocument();
 });

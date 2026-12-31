@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, MonitorSmartphone, Radio, Smartphone, Unplug } from 'lucide-react';
-import type { DeviceGames, LANGame } from '../../bindings/unityperf/services/models';
+import type { DeviceGames, IPhoneList, LANGame } from '../../bindings/unityperf/services/models';
 import { copyText } from '../lib/clipboard';
 import { connectRows, phoneRows, type ConnectRow, type PhoneList } from '../lib/connectTargets';
 import { readSetting, writeSetting } from '../lib/connectionPreferences';
@@ -18,6 +18,8 @@ interface Props {
   addresses: string[];
   findDeviceGames: () => Promise<DeviceGames[]>;
   findLANGames: () => Promise<LANGame[]>;
+  findIPhones: () => Promise<IPhoneList>;
+  onConnectIPhone: (serial: string) => void;
   onConnectADB: (serial: string, packageId: string) => void;
   onConnectIP: (host: string, port: number) => void;
   onListen: () => void;
@@ -65,7 +67,8 @@ export function ConnectPage(props: Props) {
   const occupied = !listening && (status.connected || connecting || !!status.reconnecting);
   const device = usePolled(props.findDeviceGames, !occupied, 3000);
   const lan = usePolled(props.findLANGames, !occupied, 1500);
-  const rows = occupied ? phoneRows(phones) : connectRows(phones, device.items, lan.items);
+  const apple = usePolled(async () => [await props.findIPhones()], !occupied, 3000).items[0];
+  const rows = occupied ? phoneRows(phones) : connectRows(phones, device.items, lan.items, apple?.devices ?? []);
   const adbError = device.error || phones?.error;
 
   return (
@@ -78,8 +81,9 @@ export function ConnectPage(props: Props) {
         {rows.map((row) => <GameRow key={row.key} row={row} {...props} canConnect={!occupied} />)}
         {rows.length === 0 && <p className="connect-empty">{occupied ? '没有通过 ADB 连接的手机' : !device.searched || !lan.searched
           ? '正在查找手机和游戏…'
-          : '没有找到游戏。用 USB 连接已授权调试的手机并打开 Unity 2022 Development Build，或让手机和电脑接入同一个局域网。'}</p>}
-        {adbError && <p className="connect-note" role="alert">ADB 不可用，只能发现局域网里的游戏：{adbError}</p>}
+          : '没有找到游戏。用 USB 连接手机并打开 Unity 2022 Development Build，安卓手机要允许 USB 调试；也可以让手机和电脑接入同一个局域网。'}</p>}
+        {adbError && <p className="connect-note" role="alert">ADB 不可用，找不到 USB 连接的安卓手机：{adbError}</p>}
+        {!occupied && !apple?.devices?.length && <IPhoneHelp service={apple?.service} error={apple?.error} />}
       </section>
 
       {!(occupied && status.transport === 'autoconnect') &&
@@ -89,10 +93,24 @@ export function ConnectPage(props: Props) {
   );
 }
 
+function IPhoneHelp({ service, error }: { service?: boolean; error?: string }) {
+  return (
+    <details className="connect-more"><summary>iPhone 插线后没有出现？</summary>
+      <ol className="connect-steps">
+        <li>{service === false
+          ? <>这台电脑没有检测到 Apple 的 USB 服务。请安装 iTunes 或「Apple 设备」应用，装好后重新插线。</>
+          : <>Apple 的 USB 服务已就绪。{error}</>}</li>
+        <li>解锁 iPhone，在弹出的提示里点「信任」。没有弹出时，换一根能传数据的线或换个 USB 口。</li>
+        <li>游戏必须是 Unity 2022 的 Development Build，正式包连不上。连接时让游戏保持在前台。</li>
+      </ol>
+    </details>
+  );
+}
+
 function CurrentDevice({ status, connecting, disconnecting, onDisconnect }: Pick<Props, 'status' | 'disconnecting' | 'onDisconnect'> & { connecting: boolean }) {
   const { device } = status;
   const mini = status.transport === 'autoconnect';
-  const via = mini ? '微信小游戏' : status.transport === 'adb' ? 'ADB' : '局域网';
+  const via = mini ? '微信小游戏' : status.transport === 'adb' ? 'ADB' : status.transport === 'ios' ? 'iPhone USB' : '局域网';
   const label = connecting ? '取消连接' : !status.connected ? '停止重连' : mini ? '断开并停止监听' : '断开连接';
   return (
     <section className="connect-current" aria-label="当前设备">
@@ -114,7 +132,7 @@ function CurrentDevice({ status, connecting, disconnecting, onDisconnect }: Pick
   );
 }
 
-function GameRow({ row, canConnect, busy, onConnectADB, onConnectIP, onDisconnectWireless, closingWireless }: Props & { row: ConnectRow; canConnect: boolean }) {
+function GameRow({ row, canConnect, busy, onConnectADB, onConnectIP, onConnectIPhone, onDisconnectWireless, closingWireless }: Props & { row: ConnectRow; canConnect: boolean }) {
   const { target } = row;
   return (
     <div className="connect-row">
@@ -126,7 +144,7 @@ function GameRow({ row, canConnect, busy, onConnectADB, onConnectIP, onDisconnec
         {closingWireless === serial ? '正在断开…' : '断开无线 ADB'}
       </button>)}
       {canConnect && target && <button type="button" className={row.uncertain ? 'btn' : 'btn primary'} disabled={busy} aria-label={`连接 ${row.title}`}
-        onClick={() => 'host' in target ? onConnectIP(target.host, target.port) : onConnectADB(target.serial, target.packageId)}>
+        onClick={() => 'host' in target ? onConnectIP(target.host, target.port) : 'iphone' in target ? onConnectIPhone(target.iphone) : onConnectADB(target.serial, target.packageId)}>
         {row.uncertain ? '尝试连接' : '连接'}
       </button>}
     </div>
@@ -202,7 +220,7 @@ function ManualConnect({ busy, packageId, onConnectADB, onConnectIP }: Props) {
       <form onSubmit={(event) => { event.preventDefault(); if (pkg.trim() && !busy) onConnectADB('', pkg.trim()); }}>
         <input className="input" aria-label="应用包名" placeholder="com.company.game" spellCheck={false} value={pkg} onChange={(event) => setPkg(event.target.value)} />
         <button type="submit" className="btn" disabled={busy || !pkg.trim()}>通过 ADB 连接</button>
-        <span>手机需要用 USB 或无线 ADB 连接，游戏在前台运行</span>
+        <span>仅限安卓。手机需要用 USB 或无线 ADB 连接，游戏在前台运行</span>
       </form>
       <form onSubmit={(event) => {
         event.preventDefault();

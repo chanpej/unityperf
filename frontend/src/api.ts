@@ -38,6 +38,8 @@ export const api = {
   connectDirect: (host: string, port = 0): Promise<Handshake> => PerfService.Connect(host, port),
   deviceGames: async () => (await PerfService.DiscoverDeviceGames()) ?? [],
   lanGames: async () => (await PerfService.DiscoverLANGames()) ?? [],
+  iphones: () => PerfService.IPhones(),
+  connectIPhone: (serial: string) => PerfService.ConnectIPhone(serial),
   connectUSB: (serial = '', packageId = ''): Promise<Handshake> => PerfService.ConnectUSB(serial, packageId),
   disconnect: (): Promise<void> => PerfService.Disconnect(),
   disconnectWirelessADB: (serial: string): Promise<void> => PerfService.DisconnectWirelessADB(serial),

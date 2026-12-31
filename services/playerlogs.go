@@ -108,7 +108,7 @@ func (p *PerfService) PlayerLogs(after int64) []upac.UnityLog {
 func (p *PerfService) onPlayerLog(level, text string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if text != "" && (p.incoming != nil || p.transport == "adb" || p.transport == "tcp") {
+	if text != "" && (p.incoming != nil || p.transport == "adb" || p.transport == "tcp" || p.transport == iphoneTransport) {
 		p.appendLogLocked(level, text, 0, false)
 	}
 }

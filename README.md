@@ -26,6 +26,15 @@ Windows 原生构建同时产出 `bin/unityperf.exe` 和 `bin/unityperf-cli.exe`
 2. 在「Shader 调试」选择顶点、片元或计算调用，按「开始调试」查看轨迹，用上一步、下一步或滑块查看指令、源码行、调用栈和变量变化。单次最多保留 8192 步和约 4 MiB 的轨迹，耗时较长时会截断并提示。支持范围取决于 API、着色器和调试信息。RenderDoc 1.34 不支持 OpenGL ES 单步，此时仍可查看可用源码、输入签名及常量。
 3. 在「GPU 计数器」勾选所需项目，点击「采集计数器」。按列排序、筛选或点击事件进行定位。可用项目由驱动提供，缺失值显示为横线。结果衡量电脑 GPU 对抓帧的本地回放，不能用于判断手机 GPU 的实际耗时。
 
+## iPhone 插线采集
+
+iPhone 用数据线连上电脑后，会出现在「设备连接 → 发现的游戏」里，打开 Unity 2022 Development Build 再点「尝试连接」。断线或重新插线后自动恢复采集。
+
+- Windows 需要 Apple 的 USB 服务，安装 iTunes 或「Apple 设备」应用即可，不需要 Python 环境。手机要解锁并信任这台电脑。
+- 正式包没有 Profiler，连不上。游戏切到后台时 iOS 会暂停它，采集也会停下。
+- 可以采集性能帧、调用树和 Unity 日志。画面、GPU 硬件计数器、PSS 和内存快照暂不支持。
+- 没有数据线时，手机和电脑接入同一个局域网也可以连接，手机上要允许游戏访问「本地网络」。
+
 ## iOS 日志与崩溃报告
 
 「日志 → iOS 日志」通过 USB 直读一台已信任的 iPhone，不占用 Unity Player 连接。Windows 需 Apple 移动设备驱动和服务。复用 iPhone 能耗模块的 Python 环境，或安装 `pymobiledevice3==11.74.0` 后将 `UNITYPERF_IOS_PYTHON` 指向对应的 `python.exe`。如果 Windows 能看到手机但仍提示无设备，解锁手机并重新插入数据线，确认信任后点击「重新连接」。

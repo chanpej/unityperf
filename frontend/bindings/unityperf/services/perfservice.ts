@@ -139,6 +139,14 @@ export function Connect(host: string, port: number): $CancellablePromise<protoco
 }
 
 /**
+ * ConnectIPhone connects to the Development Player on an iPhone over USB. An
+ * empty serial means the only one connected.
+ */
+export function ConnectIPhone(serial: string): $CancellablePromise<protocol$0.Handshake> {
+    return $Call.ByID(1087022227, serial);
+}
+
+/**
  * ConnectUSB 通过 adb forward 连接 USB 手机上的 Development Player。
  * packageID 为应用包名（如 com.company.game），用于 localabstract:Unity-{bundleId}。
  * 只使用官方通道，不回退 tcp:55000。
@@ -341,6 +349,13 @@ export function IOSReports(): $CancellablePromise<ioslogs$0.ReportList> {
 
 export function IPhoneProcesses(): $CancellablePromise<iosenergy$0.Process[] | null> {
     return $Call.ByID(1331954682);
+}
+
+/**
+ * IPhones lists iPhones and iPads connected by USB.
+ */
+export function IPhones(): $CancellablePromise<$models.IPhoneList> {
+    return $Call.ByID(3213689794);
 }
 
 /**

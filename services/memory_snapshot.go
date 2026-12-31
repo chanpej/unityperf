@@ -38,7 +38,11 @@ var summaryLine = regexp.MustCompile(`^\s*(Java Heap|Native Heap|Code|Stack|Grap
 func (p *PerfService) memoryTarget(ctx context.Context) (adbforward.Runner, string, string, string, error) {
 	p.mu.Lock()
 	run, serial, host := p.adbRun, p.usbSerial, p.liveHost
+	unsupported := p.androidOnlyLocked("采集内存")
 	p.mu.Unlock()
+	if unsupported != nil {
+		return nil, "", "", "", unsupported
+	}
 	if serial == "" && host == "" {
 		devices, err := adbforward.ListDevices(run)
 		if err != nil {

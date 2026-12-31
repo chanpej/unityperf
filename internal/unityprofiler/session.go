@@ -185,7 +185,56 @@ func (s *Session) connectDirectRange(ctx context.Context, host string, first, la
 	return protocol.Handshake{}, 0, fmt.Errorf("在 %s 的 TCP 端口 %d–%d 未找到 Unity Player，请确认设备与电脑网络互通且游戏是 Development Build", host, first, last)
 }
 
+// PortDialer opens a connection to a port of the phone by other means than the
+// network. It returns ErrPortClosed when nothing listens there.
+type PortDialer func(ctx context.Context, port int) (net.Conn, error)
+
+var ErrPortClosed = errors.New("端口没有打开")
+
+// ConnectVia looks for a Player on the usual ports through dial. An error other
+// than ErrPortClosed ends the search.
+func (s *Session) ConnectVia(ctx context.Context, dial PortDialer, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
+	var handshakeErr error
+	for port := PlayerPortMin; port <= PlayerPortMax; port++ {
+		var dialErr error
+		handshake, err := s.connect(ctx, func(ctx context.Context) (net.Conn, error) {
+			var conn net.Conn
+			conn, dialErr = dial(ctx, port)
+			return conn, dialErr
+		}, onFrame, onClosed)
+		if err == nil {
+			return handshake, port, nil
+		}
+		switch {
+		case ctx.Err() != nil:
+			return protocol.Handshake{}, 0, err
+		case dialErr == nil:
+			handshakeErr = err
+		case !errors.Is(dialErr, ErrPortClosed):
+			return protocol.Handshake{}, 0, dialErr
+		}
+	}
+	if handshakeErr != nil {
+		return protocol.Handshake{}, 0, handshakeErr
+	}
+	return protocol.Handshake{}, 0, ErrPortClosed
+}
+
 func (s *Session) connectTCP(ctx context.Context, host string, port int, timeout time.Duration, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
+	if port <= 0 {
+		port = DefaultPort
+	}
+	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	return s.connect(ctx, func(ctx context.Context) (net.Conn, error) {
+		conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return nil, fmt.Errorf("unityprofiler: dial %s: %w", addr, err)
+		}
+		return conn, nil
+	}, onFrame, onClosed)
+}
+
+func (s *Session) connect(ctx context.Context, dial func(context.Context) (net.Conn, error), onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, error) {
 	s.mu.Lock()
 	if s.conn != nil {
 		s.mu.Unlock()
@@ -193,11 +242,7 @@ func (s *Session) connectTCP(ctx context.Context, host string, port int, timeout
 	}
 	s.mu.Unlock()
 
-	if port <= 0 {
-		port = DefaultPort
-	}
-	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
-	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
+	conn, err := dial(ctx)
 	if ctx.Err() != nil {
 		if err == nil {
 			conn.Close()
@@ -205,7 +250,7 @@ func (s *Session) connectTCP(ctx context.Context, host string, port int, timeout
 		return protocol.Handshake{}, ErrConnectCanceled
 	}
 	if err != nil {
-		return protocol.Handshake{}, fmt.Errorf("unityprofiler: dial %s: %w", addr, err)
+		return protocol.Handshake{}, err
 	}
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)

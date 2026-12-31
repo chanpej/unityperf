@@ -108,7 +108,7 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式提供 70 个�
 
 | 领域 | 命令 |
 |---|---|
-| 发现与会话 | schema、status、devices、players、addresses、connect、connect-ip、listen、disconnect、adb-disconnect、wait、pause、resume、clear、live、deep-profile、call-stacks、view |
+| 发现与会话 | schema、status、devices、players、addresses、iphones、connect、connect-ios、connect-ip、listen、disconnect、adb-disconnect、wait、pause、resume、clear、live、deep-profile、call-stacks、view |
 | 文件 | example、open、export-options、export |
 | 帧与统计 | stats、frames、latest、slowest、frame、hierarchy、timeline、heavy、hotspots |
 | 画面与内存 | screen-start、screen-stop、screens、memory-list、memory-detail、memory-progress、memory-open、snapshot、pss |
@@ -124,5 +124,5 @@ MCP 支持初始化、ping、工具发现和调用。桌面模式提供 70 个�
 - Android 的能耗目标填无线 ADB 地址，拔线后观察整机功率。iPhone 使用 USB，target 填 PID 字符串、包名或进程名，显示能耗评分。iOS 日志和能耗功能需 Apple 驱动、配对以及 pymobiledevice3。
 - render-detail 的 limit 为从 1 开始的渲染事件位置，完成后自动释放。gpu-attach 只连接已启用 RenderDoc 的进程。等待 gpu-status 的 phase 为 ready 再 gpu-capture，回传完成后 gpu-stop。
 - RDC 纹理 ID 保留字符串，避免丢失精度。RDC EID、Unity 帧号、保留下标为不同字段。CLI 的 RDC 回放与图形界面的回放相互独立，同一个 PID 下的 CLI 客户端共享回放。OpenGL ES 默认使用颜色对比，1.34 后端不支持 GLES Shader 单步。GPU 计数器衡量电脑回放。
-- clear、gpu-restart 必须传 --confirm 或 JSON 布尔字段 confirm。替换现有录制的 open、connect、connect-ip 和 listen 也需要确认。重启游戏可能丢失进度并更新手机端组件。复制文件会改动 Windows 剪贴板。不要自动给每条请求添加确认参数。
+- clear、gpu-restart 必须传 --confirm 或 JSON 布尔字段 confirm。替换现有录制的 open、connect、connect-ios、connect-ip 和 listen 也需要确认。重启游戏可能丢失进度并更新手机端组件。复制文件会改动 Windows 剪贴板。不要自动给每条请求添加确认参数。
 - 原 capturectl PID status|arm|scene|finish 命令保留原行为。Windows x64 原生构建运行 wails3 build 即可生成两个可执行文件。

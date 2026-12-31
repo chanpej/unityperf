@@ -130,6 +130,9 @@ func (p *PerfService) SetGPUCounterCapture(enabled bool, serial, preset string) 
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err := p.androidOnlyLocked("采集 GPU 硬件计数器"); err != nil {
+		return err
+	}
 	if serial == "" {
 		if len(devices) == 0 {
 			return errors.New("没有找到 ADB 手机，请连接手机并允许 USB 调试")

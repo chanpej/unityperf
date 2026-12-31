@@ -47,6 +47,11 @@ func (c *Client) ConnectDirect(ctx context.Context, host string, onFrame FrameHa
 	return c.sess.ConnectDirect(ctx, host, onFrame, onClosed)
 }
 
+// ConnectVia 通过 dial 在常用端口上查找 Player，用于不经过网络的连接。
+func (c *Client) ConnectVia(ctx context.Context, dial unityprofiler.PortDialer, onFrame FrameHandler, onClosed func(error)) (protocol.Handshake, int, error) {
+	return c.sess.ConnectVia(ctx, dial, onFrame, onClosed)
+}
+
 // Handshake 返回当前 Player 信息。
 func (c *Client) Handshake() (protocol.Handshake, error) {
 	return c.sess.Handshake()

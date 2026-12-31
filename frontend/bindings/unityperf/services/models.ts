@@ -148,6 +148,26 @@ export interface IOSReportPreview {
 }
 
 /**
+ * IPhone is a phone or tablet on a cable. Whether a game runs on it is only
+ * known after connecting: asking would disturb the game.
+ */
+export interface IPhone {
+    "serial": string;
+    "name": string;
+    "model": string;
+    "version": string;
+}
+
+export interface IPhoneList {
+    /**
+     * Service tells whether Apple's USB driver is installed and running.
+     */
+    "service": boolean;
+    "error": string;
+    "devices": IPhone[] | null;
+}
+
+/**
  * ImportProgressEvent 是加载存档时的解析进度。
  */
 export interface ImportProgressEvent {
@@ -435,6 +455,11 @@ export interface TickEvent {
     "retained": number;
     "connected": boolean;
     "recording": boolean;
+
+    /**
+     * Connecting 只用来触发刷新，界面从 Status 读取。
+     */
+    "connecting": boolean;
 }
 
 export interface UPACExportInfo {
