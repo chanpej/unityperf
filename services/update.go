@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.18"
+const appVersion = "0.2.19"
 const distribution = "https://raw.githubusercontent.com/chanpej/unityperf/"
 const maxBinary = 128 << 20
 
